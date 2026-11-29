@@ -1,0 +1,227 @@
+{% extends "admin/base_site.html" %}
+{% block content_title %}{% endblock %}
+{% block bodyclass %}{{ block.super }} aim-modern-dashboard-page{% endblock %}
+{% block extrahead %}{{ block.super }}
+<style>
+.aim-modern-dashboard-page #content-start,
+.aim-modern-dashboard-page #content { min-width:0; }
+.aim-modern-dashboard-page #content { width:auto; max-width:none; padding:0; }
+.aim-modern-dashboard-page #content > h1:first-child { display:none; }
+.aim-modern-dashboard-page .aim-modern { box-sizing:border-box; width:100%; min-width:0; }
+
+.aim-modern{--green:#07654c;--dark:#123d32;--pale:#eaf5ef;--line:#cee3d8;color:var(--dark);background:#f6faf8;padding:clamp(.375rem,1vw,.875rem);border-radius:0}
+.aim-modern h2,.aim-modern h3{color:var(--dark);margin-top:0}
+.aim-modern .panel,.aim-modern .metric{background:white;border:1px solid var(--line);border-radius:.75rem;padding:clamp(.55rem,.9vw,.875rem);margin-bottom:.65rem;min-width:0}
+.aim-modern .filters,.aim-modern .metrics,.aim-modern .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.55rem}
+.aim-modern .charts{grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr))}
+.aim-modern .metric{border-top:3px solid var(--green);margin:0}.aim-modern .metric strong{display:block;font-size:1.65rem;color:var(--green)}
+.aim-modern details.filter{position:relative;background:var(--pale);border:1px solid var(--line);border-radius:.45rem;padding:.65rem}
+.aim-modern summary{cursor:pointer;font-weight:600}.aim-modern .options{max-height:14rem;overflow:auto;padding:.5rem 0}
+.aim-modern .options label{display:flex;align-items:center;gap:.5rem;padding:.25rem;overflow-wrap:anywhere}
+.aim-modern input[type=checkbox]{accent-color:var(--green);flex-shrink:0}
+.aim-modern .actions,.aim-modern nav{display:flex;flex-wrap:wrap;gap:.65rem;margin:.65rem 0}
+.aim-modern .action{background:var(--green);color:white;border:1px solid var(--green);border-radius:.45rem;padding:.5rem .85rem;font:inherit;cursor:pointer}
+.aim-modern .secondary{background:white;color:var(--green)}
+.aim-modern .scroller{overflow:auto;max-height:32rem}.aim-modern table{width:100%;background:white}.aim-modern th{position:sticky;top:0;background:var(--dark);color:white}.aim-modern td,.aim-modern th{padding:.5rem;min-width:7rem}
+.aim-modern .chart-box{height:clamp(16rem,30vw,23rem);position:relative;min-width:0}.aim-modern :focus-visible{outline:2px solid #a65600;outline-offset:3px}
+@media (max-width: 600px) {
+  .aim-modern .filters,.aim-modern .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .aim-modern .filter,.aim-modern .metric { overflow-wrap:anywhere; }
+}
+.aim-modern .filter-tools {display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.5rem}
+.aim-modern .filter-search,.aim-modern .table-search {box-sizing:border-box;max-width:100%;min-width:0;border:1px solid var(--line);padding:.4rem;border-radius:.3rem;background:white;color:var(--dark)}
+.aim-modern .filter-search {width:100%}
+.aim-modern .filter-clear {background:white;border:1px solid var(--green);border-radius:.3rem;color:var(--green);padding:.3rem;cursor:pointer}
+.aim-modern .options label[hidden] {display:none}
+.aim-modern .filter[data-loading="true"] {opacity:.6}
+.aim-modern .table-search {margin:.6rem 0}
+.aim-modern a {text-decoration:none}
+@media (min-width:1200px) {.aim-modern .filters {grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media (max-width:400px) {.aim-modern .filters {grid-template-columns:1fr}}
+</style>
+{% endblock %}
+{% block content %}
+<div class="aim-modern">
+  <form method="get" class="panel" id="aim-filter-form">
+    <h2>Filter reports</h2>
+    <p>Select multiple options in each dropdown. Empty means all available values. Choices refresh after each selection; click Apply filters to update the results.</p>
+    <div class="filters">
+      {% for dropdown in dropdowns %}
+      <details class="filter" data-name="{{ dropdown.name }}">
+        <summary>{{ dropdown.label }} <span data-count>({{ dropdown.selected_count|default_if_none:"0" }} selected)</span></summary>
+        <div class="filter-tools"><input class="filter-search" type="search" aria-label="Search {{ dropdown.label }}" placeholder="Search options"><button class="filter-clear" type="button">Clear selection</button></div>
+        <div class="options" aria-label="{{ dropdown.label }}">
+          {% for choice in dropdown.choices %}
+          <label><input type="checkbox" name="{{ dropdown.name }}" value="{{ choice.value }}"{% if choice.selected %} checked{% endif %}> {{ choice.label }}</label>
+          {% empty %}<p>No options available.</p>{% endfor %}
+        </div>
+      </details>
+      {% endfor %}
+    </div>
+    <p id="aim-filter-status" role="status" aria-live="polite"></p>
+    <div class="actions">
+      <button class="action" type="submit">Apply filters</button>
+      <a class="action secondary" href="{{ request.path }}">Clear filters</a>
+      <a class="action secondary" href="?{{ export_query }}">Export displayed results to Excel</a>
+    </div>
+  </form>
+  {% if not kpis.records %}<p class="panel" role="status">No reports match the applied filters. Clear a selection and apply again.</p>{% endif %}
+  <section class="panel">
+    <h2>Reporting overview</h2>
+    <div class="metrics">{% for card in ui_cards %}<div class="metric">{{ card.label }}<strong>{{ card.value }}</strong></div>{% endfor %}</div>
+  </section>
+  <nav aria-label="Dashboard sections">
+    <a class="action secondary" href="#aim-modern-charts">Charts</a>
+    <a class="action secondary" href="#aim-modern-tables">Detailed tables</a>
+    <a class="action secondary" href="#aim-modern-method">Methodology</a>
+  </nav>
+  <section id="aim-modern-charts">
+    <h2>Charts</h2>
+    <div class="charts">
+      {% for chart in ui_charts %}
+      <article class="panel"><h3>{{ chart.title }}</h3>
+        {% if chart.labels %}<div class="chart-box"><canvas id="aim-modern-chart-{{ chart.key }}" role="img" aria-label="{{ chart.title }}">See detailed tables for the data.</canvas></div>
+        {% else %}<p>No data for this chart.</p>{% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  <section id="aim-modern-tables">
+    <h2>Detailed tables</h2>
+    {% for table in ui_tables %}
+    <details class="panel">
+      <summary>{{ table.title }} ({{ table.rows|length }} rows)</summary>
+      {% if table.note %}<p>{{ table.note }}</p>{% endif %}
+      {% if table.rows %}
+      <input class="table-search" type="search" placeholder="Search this table" aria-label="Search {{ table.title }}">
+      <div class="scroller" tabindex="0" role="region" aria-label="{{ table.title }}">
+        <table aria-label="{{ table.title }}">
+          <thead><tr>{% for header in table.headers %}<th scope="col">{{ header }}</th>{% endfor %}{% if table.show_source_links %}<th scope="col">Source record</th>{% endif %}</tr></thead>
+          <tbody>
+          {% if table.show_source_links %}
+            {% for row, source_url in table.display_rows %}
+              <tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}
+                <td><a href="{{ source_url }}">View source record</a></td></tr>
+            {% endfor %}
+          {% else %}
+            {% for row in table.rows %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% endfor %}
+          {% endif %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}<p>No rows to display.</p>{% endif %}
+    </details>
+    {% endfor %}
+  </section>
+  <details class="panel" id="aim-modern-method"><summary>Methodology</summary><p>{{ methodology_note }}</p></details>
+</div>
+{{ ui_charts|json_script:"aim-modern-chart-data" }}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+<script>
+(function () {
+  "use strict";
+  const form = document.getElementById("aim-filter-form");
+  const status = document.getElementById("aim-filter-status");
+  const controls = Array.from(form.querySelectorAll("details.filter"));
+  let revision = 0, pending = null;
+  function updateCount(control) {
+    control.querySelector("[data-count]").textContent = "(" + control.querySelectorAll("input[type=checkbox]:checked").length + " selected)";
+  }
+  function clear(control) {
+    control.querySelectorAll("input[type=checkbox]").forEach(input => { input.checked = false; });
+    updateCount(control);
+  }
+  function searching(control) {
+    const term = control.querySelector(".filter-search").value.trim().toLocaleLowerCase();
+    control.querySelectorAll(".options label").forEach(label => {label.hidden = !label.textContent.toLocaleLowerCase().includes(term);});
+  }
+  async function changed(control) {
+    const later = controls.slice(controls.indexOf(control) + 1);
+    const mine = ++revision;
+    if (pending) pending.abort();
+    updateCount(control);
+    later.forEach(next => {
+      clear(next);
+      next.dataset.loading = "true";
+      next.querySelectorAll("input[type=checkbox], .filter-clear").forEach(input => {input.disabled = true;});
+    });
+    status.textContent = "Selections changed. Refreshing available choices…";
+    if (!later.length) {status.textContent = "Click Apply filters to update the results and export."; return;}
+    if (typeof fetch !== "function" || typeof AbortController !== "function") {
+      status.textContent = "Click Apply filters to refresh the dependent choices and results."; return;
+    }
+    const params = new URLSearchParams(new FormData(form));
+    params.set("filter_options", "1");
+    pending = new AbortController();
+    try {
+      const response = await fetch(window.location.pathname + "?" + params.toString(), {
+        signal: pending.signal, credentials: "same-origin", headers: {"Accept": "application/json"}
+      });
+      if (!response.ok) throw new Error("Unable to refresh choices");
+      const data = await response.json();
+      if (mine !== revision) return;
+      if (!Array.isArray(data.dropdowns)) throw new Error("Invalid response");
+      const mapped = new Map(data.dropdowns.map(item => [item.name, item.choices]));
+      later.forEach(next => {
+        const choices = mapped.get(next.dataset.name);
+        if (!Array.isArray(choices) || choices.some(c => typeof c.value !== "string" || typeof c.label !== "string")) throw new Error("Invalid choices");
+      });
+      later.forEach(next => {
+        const container = next.querySelector(".options");
+        container.replaceChildren();
+        const choices = mapped.get(next.dataset.name);
+        choices.forEach(choice => {
+          const label = document.createElement("label"), input = document.createElement("input");
+          input.type = "checkbox"; input.name = next.dataset.name; input.value = choice.value;
+          label.append(input, document.createTextNode(" " + choice.label)); container.append(label);
+        });
+        if (!choices.length) {const p = document.createElement("p");p.textContent = "No options available.";container.append(p);}
+        next.dataset.loading = "false";
+        next.querySelector(".filter-clear").disabled = false;
+        next.querySelector(".filter-search").value = "";
+        updateCount(next);
+      });
+      status.textContent = "Choices updated. Click Apply filters to update the results and export.";
+    } catch (error) {
+      if (mine !== revision || error.name === "AbortError") return;
+      status.textContent = "Choices could not refresh. Click Apply filters to reload them.";
+    }
+  }
+  controls.forEach(control => {
+    control.addEventListener("change", event => {if (event.target.matches("input[type=checkbox]")) changed(control);});
+    control.querySelector(".filter-clear").addEventListener("click", () => {clear(control);changed(control);});
+    control.querySelector(".filter-search").addEventListener("input", () => searching(control));
+  });
+  document.querySelectorAll(".aim-modern .table-search").forEach(input => {
+    input.addEventListener("input", () => {
+      const term = input.value.trim().toLocaleLowerCase();
+      input.closest("details").querySelectorAll("tbody tr").forEach(row => {row.hidden = !row.textContent.toLocaleLowerCase().includes(term);});
+    });
+  });
+})();
+const aimPalette = ["#07654c", "#337f98", "#9c531d", "#76539d", "#4d7734"];
+for (const chart of JSON.parse(document.getElementById("aim-modern-chart-data").textContent)) {
+  const canvas = document.getElementById("aim-modern-chart-" + chart.key);
+  if (!canvas) continue;
+  if (!window.Chart) {
+    canvas.parentElement.textContent = "Chart unavailable. Open Detailed tables to see the data.";
+    continue;
+  }
+  new Chart(canvas, {
+    type: chart.kind,
+    data: {labels: chart.labels, datasets: chart.series.map((series, i) => ({
+      ...series, backgroundColor: aimPalette[i % aimPalette.length],
+      borderColor: aimPalette[i % aimPalette.length], borderRadius: 4
+    }))},
+    options: {
+      indexAxis: chart.horizontal ? "y" : "x",
+      responsive: true, maintainAspectRatio: false,
+      plugins: {legend: {display: chart.series.length > 1}},
+      scales: {[chart.horizontal ? "x" : "y"]: {
+        beginAtZero: true, ...(chart.percent ? {suggestedMax: 100, ticks: {callback: (v) => v + "%"}} : {})
+      }}
+    }
+  });
+}
+</script>
+{% endblock %}

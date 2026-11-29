@@ -11136,3 +11136,6 @@ class MPDSRDashboardAdmin(ProvinceRestrictedAdminMixin, admin.ModelAdmin):
         response["Content-Disposition"] = f'attachment; filename="{filename}"'
         workbook.save(response)
         return response
+    
+from .aim_dashboard_update import install_aim_dashboard_updates
+install_aim_dashboard_updates(AimPPHDashboardAdmin, AimPEEDashboardAdmin, user_province)
