@@ -7,6 +7,7 @@ from django.core.exceptions import PermissionDenied, SuspiciousOperation
 from django.db.models import Q
 from django.http import JsonResponse
 from django.template.response import TemplateResponse
+from .aim_monthly_progress import build_monthly_progress, append_progress_workbook
 
 FILTERS = (
     ('province', 'Province'), ('facility', 'Facility'),
@@ -187,11 +188,14 @@ def install_aim_dashboard_updates(pph_admin, pee_admin, province_resolver):
 
         def build(self, request, _original=original_build, _is_pph=is_pph):
             data = _original(self, request)
+            data['monthly_progress'] = build_monthly_progress(self, request, _is_pph, data['filters'])
             query = request.GET.copy()
             for key in ('export', 'filter_options', 'gre_year', 'gre_month', 'shamsiyear', 'shamsimonth'):
                 query.pop(key, None)
             for name, _ in FILTERS:
                 query.setlist(name, data['filters'][name])
+            for key in ('calendar', 'indicator', 'baseline'):
+                query['trend_' + key] = data['monthly_progress'][key]
             query['export'] = '1'
             data['export_query'] = query.urlencode()
             if _is_pph:
@@ -211,7 +215,7 @@ def install_aim_dashboard_updates(pph_admin, pee_admin, province_resolver):
                 exported = dict(data)
                 exported['filters'] = {name: [_pair_label(v, name) if name in PAIRS else v for v in values]
                                        for name, values in data['filters'].items()}
-                return self._export_dashboard_excel(exported)
+                return append_progress_workbook(self._export_dashboard_excel(exported), data['monthly_progress'])
             return TemplateResponse(request, 'admin/aim_dashboards/dashboard.html', {
                 **self.admin_site.each_context(request), **(extra_context or {}), **data,
                 'title': _title, 'opts': self.model._meta})

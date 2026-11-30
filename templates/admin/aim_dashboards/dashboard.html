@@ -38,6 +38,14 @@
 .aim-modern a {text-decoration:none}
 @media (min-width:1200px) {.aim-modern .filters {grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media (max-width:400px) {.aim-modern .filters {grid-template-columns:1fr}}
+.aim-modern .progress-controls{display:grid;grid-template-columns:1fr 1fr 2fr;gap:.7rem}
+.aim-modern .progress-controls label{display:flex;flex-direction:column;gap:.35rem;min-width:0;font-weight:600}
+/* Override Django admin's fixed select height so selected text is not clipped. */
+.aim-modern .progress-controls select{display:block;max-width:100%;width:100%;box-sizing:border-box;min-width:0;height:auto;min-height:44px;font:inherit;font-weight:400;line-height:normal;color:var(--dark);background-color:white;border:1px solid var(--line);padding:10px 12px;border-radius:.4rem;vertical-align:middle}
+.aim-modern .progress-controls select:focus{border-color:var(--green)}
+.aim-modern .progress-chart{height:360px}
+.aim-modern .progress-notice{padding:.6rem;border-left:3px solid #9c531d;background:#fff6e8;color:#56310d}
+@media(max-width:700px){.aim-modern .progress-controls{grid-template-columns:1fr}.aim-modern .progress-chart{height:280px}}
 </style>
 {% endblock %}
 {% block content %}
@@ -71,10 +79,64 @@
     <div class="metrics">{% for card in ui_cards %}<div class="metric">{{ card.label }}<strong>{{ card.value }}</strong></div>{% endfor %}</div>
   </section>
   <nav aria-label="Dashboard sections">
+    <a class="action secondary" href="#aim-monthly-progress">PRE-I / POST-I progress</a>
     <a class="action secondary" href="#aim-modern-charts">Charts</a>
     <a class="action secondary" href="#aim-modern-tables">Detailed tables</a>
     <a class="action secondary" href="#aim-modern-method">Methodology</a>
   </nav>
+  <section class="panel" id="aim-monthly-progress">
+    <h2>PRE-I baseline vs POST-I monthly progress</h2>
+    <p>Compare one baseline month with each later month. Choose an indicator to see its timeline and monthly change. Include the baseline and later months in the top filters; leave Baseline / Progress empty or select both phases.</p>
+    <div class="progress-controls">
+      <label>Timeline calendar
+        <select name="trend_calendar" id="aim-trend-calendar" form="aim-filter-form">
+          <option value="gregorian" {% if monthly_progress.calendar == 'gregorian' %}selected{% endif %}>Gregorian</option>
+          <option value="shamsi" {% if monthly_progress.calendar == 'shamsi' %}selected{% endif %}>Shamsi</option>
+        </select>
+      </label>
+      <label>PRE-I baseline month
+        <select name="trend_baseline" id="aim-trend-baseline" form="aim-filter-form">
+          {% for option in monthly_progress.baseline_options %}<option value="{{ option.value }}" {% if option.value == monthly_progress.baseline %}selected{% endif %}>{{ option.label }}</option>
+          {% empty %}<option value="">No PRE-I month in selected data</option>{% endfor %}
+        </select>
+      </label>
+      <label class="progress-indicator">Indicator
+        <select name="trend_indicator" form="aim-filter-form">
+          {% for indicator in monthly_progress.indicators %}<option value="{{ indicator.key }}" {% if indicator.key == monthly_progress.indicator %}selected{% endif %}>{{ indicator.label }}</option>{% endfor %}
+        </select>
+      </label>
+    </div>
+    <div class="actions"><button type="submit" form="aim-filter-form" class="action">Apply timeline selection</button></div>
+    <p><strong>Baseline: {{ monthly_progress.baseline_label }}</strong> · {{ monthly_progress.baseline_facilities }} facilities · {{ monthly_progress.baseline_records }} records. Latest available PRE-I month is selected by default.</p>
+    {% if monthly_progress.warning %}<p class="progress-notice" role="status">{{ monthly_progress.warning }}</p>{% endif %}
+    {% if monthly_progress.message %}<p class="progress-notice" role="status">{{ monthly_progress.message }}</p>{% endif %}
+    {% if monthly_progress.invalid_dates or monthly_progress.unclassified or monthly_progress.excluded_earlier_post_records %}
+    <p>Excluded from this comparison: {{ monthly_progress.invalid_dates }} records with invalid timeline dates; {{ monthly_progress.unclassified }} records with unrecognized phase labels; {{ monthly_progress.excluded_earlier_post_records }} POST-I records in or before the selected baseline month.</p>
+    {% endif %}
+    <h3>{{ monthly_progress.indicator_label }}</h3>
+    {% if monthly_progress.rows %}
+      <div class="chart-box progress-chart"><canvas id="aim-monthly-progress-chart" role="img" aria-label="Selected indicator: PRE-I baseline and POST-I months">See the monthly comparison table below.</canvas></div>
+      <p>Solid line: POST-I values. Dashed line: selected PRE-I month for the same matched facilities. Unit: {{ monthly_progress.unit }}.</p>
+      <div class="scroller" tabindex="0" role="region" aria-label="Monthly comparison for selected indicator">
+        <table><thead><tr><th>POST-I month</th><th>PRE-I value</th><th>POST-I value</th><th>Change{% if monthly_progress.unit == 'Percent' %} (percentage points){% endif %}</th><th>Relative change (%)</th><th>Result</th><th>Matched facilities</th><th>Coverage / data note</th></tr></thead>
+        <tbody>{% for row in monthly_progress.rows %}<tr>
+          <td>{{ row.3 }}</td><td>{{ row.4|default_if_none:"N/A" }}</td><td>{{ row.5|default_if_none:"N/A" }}</td><td>{{ row.6|default_if_none:"N/A" }}</td><td>{{ row.7|default_if_none:"N/A" }}</td><td>{{ row.8 }}</td><td>{{ row.9 }} / {{ row.10 }} baseline facilities</td><td>{{ row.14 }}</td>
+        </tr>{% endfor %}</tbody></table>
+      </div>
+      <details class="panel"><summary>All indicators — monthly comparisons ({{ monthly_progress.all_rows|length }} rows)</summary>
+        <input class="table-search" type="search" placeholder="Search an indicator or month" aria-label="Search all monthly indicator comparisons">
+        <div class="scroller" tabindex="0" role="region" aria-label="All monthly indicator comparisons"><table>
+          <thead><tr>{% for heading in monthly_progress.headers %}<th>{{ heading }}</th>{% endfor %}</tr></thead>
+          <tbody>{% for row in monthly_progress.all_rows %}<tr>{% for value in row %}<td>{{ value|default_if_none:"N/A" }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+        </table></div>
+      </details>
+    {% endif %}
+    <details><summary>How to interpret this comparison</summary><p>{{ monthly_progress.note }}</p>
+      <p>QBL uses the stored QBL total and categories from AIM-PPH. A higher count does not by itself establish improved coverage. Rates and the stored AIM-PEE percentage use percentage-point differences. A missing month is not a zero.</p>
+    </details>
+    <p>The existing Excel export includes the selected timeline and all indicator-month comparisons.</p>
+  </section>
+  {{ monthly_progress.chart|json_script:"aim-monthly-progress-data" }}
   <section id="aim-modern-charts">
     <h2>Charts</h2>
     <div class="charts">
@@ -199,6 +261,31 @@
     });
   });
 })();
+document.getElementById("aim-trend-calendar").addEventListener("change", () => {
+  // A baseline selected in one calendar is not a date in the other calendar.
+  document.getElementById("aim-trend-baseline").value = "";
+});
+const progressCanvas = document.getElementById("aim-monthly-progress-chart");
+if (progressCanvas) {
+  const progressData = JSON.parse(document.getElementById("aim-monthly-progress-data").textContent);
+  if (!window.Chart) {
+    progressCanvas.parentElement.textContent = "Chart unavailable. Use the monthly comparison table below.";
+  } else {
+    new Chart(progressCanvas, {
+      type: "line",
+      data: {labels: progressData.labels, datasets: [
+        {label: "POST-I value (matched facilities)", data: progressData.post, borderColor: "#07654c", backgroundColor: "#07654c", pointRadius: 4, borderWidth: 3, spanGaps: false, tension: 0},
+        {label: "PRE-I reference (same matched facilities)", data: progressData.baseline, borderColor: "#9c531d", backgroundColor: "#9c531d", borderDash: [7,5], pointRadius: 3, borderWidth: 2, spanGaps: false, tension: 0}
+      ]},
+      options: {responsive: true, maintainAspectRatio: false, interaction: {mode: "index", intersect: false},
+        scales: {y: {beginAtZero: true}},
+        plugins: {legend: {position: "bottom"}, tooltip: {callbacks: {
+          footer: (items) => items.length ? "Matched facilities: " + progressData.facilities[items[0].dataIndex] : ""
+        }}}
+      }
+    });
+  }
+}
 const aimPalette = ["#07654c", "#337f98", "#9c531d", "#76539d", "#4d7734"];
 for (const chart of JSON.parse(document.getElementById("aim-modern-chart-data").textContent)) {
   const canvas = document.getElementById("aim-modern-chart-" + chart.key);
