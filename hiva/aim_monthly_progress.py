@@ -5,6 +5,7 @@ from decimal import Decimal
 from io import BytesIO
 from django.core.exceptions import SuspiciousOperation
 from django.db import models
+from django.urls import reverse, NoReverseMatch
 from openpyxl import load_workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
@@ -100,6 +101,56 @@ def aggregate(admin, records, is_pph, fields, rates):
 MONTH_HEADERS = ['Indicator', 'Unit', 'Month', 'Phase', 'Value shown in chart', 'Reporting facilities', 'Records', 'Data note']
 
 
+COVERAGE_NOTE = ('Coverage is assessed against facilities with at least one historical AIM report in your authorized province/facility selection. '
+                 'Facilities that have never reported are not identifiable as expected reporters from these records. '
+                 'No matching report means no record matches the selected month, phase and ALL top filters; it does not confirm non-submission. '
+                 'A report may exist in another phase or outside the selected Period. Reporting status does not establish that every indicator is complete.')
+COVERAGE_HEADERS = ['Month', 'Phase', 'Province', 'Facility', 'Facility code', 'Status', 'Records', 'Record IDs']
+
+
+def reporting_coverage(admin, request, filters, buckets, calendar):
+    scope = admin._base_queryset(request)
+    for name in ('province', 'facility'):
+        scope = admin._filter_value(scope, name, filters.get(name, []))
+    prefix = 'aimfacilityname__'
+    fields = ['aimfacilityname_id', prefix+'name', prefix+'hfcode',
+              prefix+'districtfk__provincefk_id', prefix+'districtfk__provincefk__name']
+    facilities = list(scope.order_by().values(*fields).distinct())
+    facilities.sort(key=lambda f: (str(f[fields[4]] or ''), str(f[fields[1]] or ''), f[fields[0]] or 0))
+    concrete = admin.model._meta.concrete_model
+    record_admin = admin.admin_site._registry.get(concrete)
+    may_link = record_admin is not None and record_admin.has_view_or_change_permission(request)
+    panels, export = [], []
+    for key in sorted(set(buckets['pre']) | set(buckets['post'])):
+        for stage in ('pre', 'post'):
+            groups = buckets[stage].get(key, {})
+            if not groups:
+                continue
+            provinces = {}
+            flag = 'PRE-I' if stage == 'pre' else 'POST-I'
+            for f in facilities:
+                fid, name, code, pid, province = (f[x] for x in fields)
+                rows = groups.get(fid, [])
+                ids = sorted(r['id'] for r in rows)
+                links = []
+                if may_link:
+                    for pk in ids:
+                        try:
+                            url = reverse(f'{admin.admin_site.name}:{concrete._meta.app_label}_{concrete._meta.model_name}_change', args=[pk])
+                        except NoReverseMatch:
+                            continue
+                        links.append({'id': pk, 'url': url})
+                entry = dict(name=name or 'Unnamed facility', code=code, reported=bool(rows), records=len(rows), links=links, ids=ids)
+                group = provinces.setdefault(pid, dict(name=province or 'Province not recorded', reported=0, missing=0, facilities=[]))
+                group['facilities'].append(entry)
+                group['reported' if rows else 'missing'] += 1
+                export.append([month_label(key, calendar), flag, group['name'], entry['name'], code,
+                               'Reported' if rows else 'No matching report', len(rows), ', '.join(map(str, ids))])
+            panels.append(dict(id=f'coverage-{key[0]}-{key[1]:02d}-{stage}', month=month_label(key, calendar),
+                               phase=flag, provinces=list(provinces.values()), reported=len(groups), total=len(facilities)))
+    return panels, export
+
+
 def monthly_bars(admin, buckets, is_pph, fields, indicators, rates, calendar):
     """One observed month/phase per bar, using the same rows for tables/export."""
     charts = [dict(item, points=[]) for item in indicators]
@@ -119,7 +170,7 @@ def monthly_bars(admin, buckets, is_pph, fields, indicators, rates, calendar):
                 if value is None:
                     note += ' Missing/negative source value or undefined denominator; not zero.'
                 point = dict(month=month_label(key, calendar), phase='PRE-I' if stage == 'pre' else 'POST-I',
-                             stage=stage, value=value, facilities=len(groups), records=len(records), note=note)
+                             stage=stage, coverage_id=f'coverage-{key[0]}-{key[1]:02d}-{stage}', value=value, facilities=len(groups), records=len(records), note=note)
                 chart['points'].append(point)
                 export_rows.append([chart['label'], chart['unit'], point['month'], point['phase'],
                                     value, len(groups), len(records), note])
@@ -174,6 +225,8 @@ def build_monthly_progress(admin, request, is_pph, filters):
                'chart': {'labels': [], 'baseline': [], 'post': [], 'facilities': []},
                'invalid_dates': invalid_dates, 'unclassified': unclassified,
                'message': '', 'baseline_facilities': 0, 'baseline_records': 0, 'excluded_earlier_post_records': 0}
+    context['coverage'], context['coverage_rows'] = reporting_coverage(admin, request, filters, buckets, calendar)
+    context['coverage_note'] = COVERAGE_NOTE
     context['indicator_charts'], context['month_rows'] = monthly_bars(admin, buckets, is_pph, fields, indicators, rates, calendar)
     if not baseline:
         context['message'] = 'No PRE-I records match the filters. Include the PRE-I month and category, then apply filters.'
@@ -239,9 +292,9 @@ def build_monthly_progress(admin, request, is_pph, filters):
 def append_progress_workbook(response, progress):
     """Append comparisons to the existing export without recalculating its sheets."""
     workbook = load_workbook(BytesIO(response.content))
-    for name, rows in (('Monthly_Progress', progress['month_rows']), ('All_Indicator_Progress', progress['all_rows'])):
+    for name, rows in (('Monthly_Progress', progress['month_rows']), ('All_Indicator_Progress', progress['all_rows']), ('Reporting_Coverage', progress['coverage_rows'])):
         sheet = workbook.create_sheet(name)
-        sheet.append(MONTH_HEADERS if name == 'Monthly_Progress' else HEADERS)
+        sheet.append(MONTH_HEADERS if name == 'Monthly_Progress' else COVERAGE_HEADERS if name == 'Reporting_Coverage' else HEADERS)
         for row in rows:
             sheet.append(['N/A' if value is None else value for value in row])
         sheet.freeze_panes = 'E2'
@@ -251,9 +304,10 @@ def append_progress_workbook(response, progress):
     for key in ('calendar', 'baseline_label', 'indicator_label', 'baseline_facilities', 'baseline_records',
                 'invalid_dates', 'unclassified', 'excluded_earlier_post_records', 'message', 'warning', 'note'):
         notes.append([key.replace('_', ' ').title(), progress[key]])
+    notes.append(['Reporting coverage', COVERAGE_NOTE])
     notes.append(['Percent indicators', 'Absolute change is in percentage points. Undefined denominators are N/A in this new comparison.'])
     notes.append(['QBL total', 'Stored qbl_total, matching the existing PPH dashboard. This is not newly derived coverage; the unknown QBL category remains available separately.'])
-    for sheet in workbook.worksheets[-3:]:
+    for sheet in workbook.worksheets[-4:]:
         for row in sheet:
             for cell in row:
                 if isinstance(cell.value, str):

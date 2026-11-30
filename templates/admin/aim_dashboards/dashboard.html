@@ -91,6 +91,7 @@
   </section>
   <nav aria-label="Dashboard sections">
     <a class="action secondary" href="#aim-monthly-progress">PRE-I / POST-I progress</a>
+    <a class="action secondary" href="#aim-reporting-coverage">Reporting coverage</a>
     <a class="action secondary" href="#aim-modern-tables">Detailed tables</a>
     <a class="action secondary" href="#aim-modern-method">Methodology</a>
   </nav>
@@ -127,7 +128,7 @@
       <div class="month-bar">
         <div class="month-label"><strong>{{ point.month }}</strong><span class="phase-badge {{ point.stage }}">{{ point.phase }}</span></div>
         <div class="bar-value"><div class="bar-track" aria-hidden="true"><span class="bar-fill {{ point.stage }}" style="width:{{ point.width }}%"></span></div><strong>{{ point.value|default_if_none:"N/A" }}{% if chart.unit == 'Percent' and point.value != None %}%{% endif %}</strong></div>
-        <div class="bar-meta">{{ point.facilities }} facilities · {{ point.records }} records</div>
+        <div class="bar-meta"><a href="#{{ point.coverage_id }}" class="coverage-link">{{ point.facilities }} facilities · {{ point.records }} records — view coverage</a></div>
       </div>
       {% empty %}<p>No recorded months match these filters.</p>{% endfor %}
       <details><summary>Monthly data — same values as this chart</summary>
@@ -150,6 +151,26 @@
       <p>QBL uses the stored QBL total and categories from AIM-PPH. A higher count does not by itself establish improved coverage. Rates and the stored AIM-PEE percentage use percentage-point differences. A missing month is not a zero.</p>
     </details>
     <p>Excel export includes the exact monthly chart values in Monthly_Progress and matched comparisons in All_Indicator_Progress.</p>
+  </section>
+  <section class="panel" id="aim-reporting-coverage">
+    <h2>Reporting coverage — provinces and facilities</h2>
+    <p>{{ monthly_progress.coverage_note }}</p>
+    {% for panel in monthly_progress.coverage %}
+    <details class="panel" id="{{ panel.id }}">
+      <summary>{{ panel.month }} · {{ panel.phase }} · {{ panel.reported }} / {{ panel.total }} known reporting facilities with a matching report</summary>
+      {% for province in panel.provinces %}
+      <h3>{{ province.name }} — {{ province.reported }} reported · {{ province.missing }} with no matching report</h3>
+      <div class="scroller" tabindex="0" role="region" aria-label="{{ province.name }} reporting coverage"><table>
+        <thead><tr><th>Facility</th><th>Facility code</th><th>Reporting status</th><th>Records</th><th>Evidence</th></tr></thead>
+        <tbody>{% for facility in province.facilities %}<tr>
+          <td>{{ facility.name }}</td><td>{{ facility.code|default_if_none:"Not recorded" }}</td>
+          <td><span class="phase-badge {% if facility.reported %}post{% endif %}">{% if facility.reported %}Reported{% else %}No matching report{% endif %}</span></td>
+          <td>{{ facility.records }}</td><td>{% for link in facility.links %}<a href="{{ link.url }}">View record #{{ link.id }}</a>{% if not forloop.last %} · {% endif %}{% empty %}{% if facility.reported %}Record IDs: {{ facility.ids|join:", " }} (links unavailable){% else %}No record matches these filters{% endif %}{% endfor %}</td>
+        </tr>{% endfor %}</tbody>
+      </table></div>
+      {% endfor %}
+    </details>
+    {% empty %}<p>No recorded month/phase combinations match the current filters.</p>{% endfor %}
   </section>
   <section id="aim-modern-tables">
     <h2>Detailed tables</h2>
@@ -262,6 +283,16 @@
     });
   });
 })();
+document.querySelectorAll(".coverage-link").forEach(link => {
+  link.addEventListener("click", () => {
+    const panel = document.getElementById(link.hash.slice(1));
+    if (panel) panel.open = true;
+  });
+});
+if (location.hash.startsWith("#coverage-")) {
+  const panel = document.getElementById(location.hash.slice(1));
+  if (panel) panel.open = true;
+}
 document.getElementById("aim-trend-calendar").addEventListener("change", () => {
   // A baseline selected in one calendar is not a date in the other calendar.
   document.getElementById("aim-trend-baseline").value = "";
