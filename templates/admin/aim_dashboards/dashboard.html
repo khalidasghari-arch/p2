@@ -38,7 +38,7 @@
 .aim-modern a {text-decoration:none}
 @media (min-width:1200px) {.aim-modern .filters {grid-template-columns:repeat(6,minmax(0,1fr))}}
 @media (max-width:400px) {.aim-modern .filters {grid-template-columns:1fr}}
-.aim-modern .progress-controls{display:grid;grid-template-columns:1fr 1fr 2fr;gap:.7rem}
+.aim-modern .progress-controls{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}
 .aim-modern .progress-controls label{display:flex;flex-direction:column;gap:.35rem;min-width:0;font-weight:600}
 /* Override Django admin's fixed select height so selected text is not clipped. */
 .aim-modern .progress-controls select{display:block;max-width:100%;width:100%;box-sizing:border-box;min-width:0;height:auto;min-height:44px;font:inherit;font-weight:400;line-height:normal;color:var(--dark);background-color:white;border:1px solid var(--line);padding:10px 12px;border-radius:.4rem;vertical-align:middle}
@@ -46,6 +46,17 @@
 .aim-modern .progress-chart{height:360px}
 .aim-modern .progress-notice{padding:.6rem;border-left:3px solid #9c531d;background:#fff6e8;color:#56310d}
 @media(max-width:700px){.aim-modern .progress-controls{grid-template-columns:1fr}.aim-modern .progress-chart{height:280px}}
+.aim-modern .indicator-card{margin-top:1rem;border:1px solid var(--line);border-radius:.65rem;padding:1rem;background:white}
+.aim-modern .month-bar{display:grid;grid-template-columns:minmax(12rem,1fr) minmax(9rem,3fr) minmax(9rem,1fr);align-items:center;gap:1rem;border-bottom:1px solid var(--line);padding:.65rem 0}
+.aim-modern .month-label{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.aim-modern .phase-badge{display:inline-block;border-radius:1rem;padding:.2rem .6rem;font-size:.8rem;font-weight:700;background:#fff0df;color:#78420e}
+.aim-modern .phase-badge.post{background:#e4f4ed;color:#07654c}
+.aim-modern .bar-value{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.6rem;align-items:center}
+.aim-modern .bar-track{height:10px;background:#edf4f1;border-radius:6px;overflow:hidden}
+.aim-modern .bar-fill{display:block;height:100%;background:#9c531d;border-radius:6px}
+.aim-modern .bar-fill.post{background:#07654c}
+.aim-modern .bar-meta{font-size:.85rem}
+@media(max-width:700px){.aim-modern .month-bar{grid-template-columns:1fr;gap:.4rem}}
 </style>
 {% endblock %}
 {% block content %}
@@ -80,13 +91,12 @@
   </section>
   <nav aria-label="Dashboard sections">
     <a class="action secondary" href="#aim-monthly-progress">PRE-I / POST-I progress</a>
-    <a class="action secondary" href="#aim-modern-charts">Charts</a>
     <a class="action secondary" href="#aim-modern-tables">Detailed tables</a>
     <a class="action secondary" href="#aim-modern-method">Methodology</a>
   </nav>
   <section class="panel" id="aim-monthly-progress">
-    <h2>PRE-I baseline vs POST-I monthly progress</h2>
-    <p>Compare one baseline month with each later month. Choose an indicator to see its timeline and monthly change. Include the baseline and later months in the top filters; leave Baseline / Progress empty or select both phases.</p>
+    <h2>Monthly indicator charts — PRE-I and POST-I</h2>
+    <p>Every indicator below includes all recorded months within the applied filters. Orange bars identify PRE-I and green bars identify POST-I. Include both phases in the top filters to see the full timeline. Months without reports are not shown as zero.</p>
     <div class="progress-controls">
       <label>Timeline calendar
         <select name="trend_calendar" id="aim-trend-calendar" form="aim-filter-form">
@@ -94,15 +104,10 @@
           <option value="shamsi" {% if monthly_progress.calendar == 'shamsi' %}selected{% endif %}>Shamsi</option>
         </select>
       </label>
-      <label>PRE-I baseline month
+      <label>PRE-I month for matched comparison tables
         <select name="trend_baseline" id="aim-trend-baseline" form="aim-filter-form">
           {% for option in monthly_progress.baseline_options %}<option value="{{ option.value }}" {% if option.value == monthly_progress.baseline %}selected{% endif %}>{{ option.label }}</option>
           {% empty %}<option value="">No PRE-I month in selected data</option>{% endfor %}
-        </select>
-      </label>
-      <label class="progress-indicator">Indicator
-        <select name="trend_indicator" form="aim-filter-form">
-          {% for indicator in monthly_progress.indicators %}<option value="{{ indicator.key }}" {% if indicator.key == monthly_progress.indicator %}selected{% endif %}>{{ indicator.label }}</option>{% endfor %}
         </select>
       </label>
     </div>
@@ -111,42 +116,40 @@
     {% if monthly_progress.warning %}<p class="progress-notice" role="status">{{ monthly_progress.warning }}</p>{% endif %}
     {% if monthly_progress.message %}<p class="progress-notice" role="status">{{ monthly_progress.message }}</p>{% endif %}
     {% if monthly_progress.invalid_dates or monthly_progress.unclassified or monthly_progress.excluded_earlier_post_records %}
-    <p>Excluded from this comparison: {{ monthly_progress.invalid_dates }} records with invalid timeline dates; {{ monthly_progress.unclassified }} records with unrecognized phase labels; {{ monthly_progress.excluded_earlier_post_records }} POST-I records in or before the selected baseline month.</p>
+    <p>Data checks (invalid dates and unrecognized phases are omitted from charts): {{ monthly_progress.invalid_dates }} records with invalid timeline dates; {{ monthly_progress.unclassified }} records with unrecognized phase labels; {{ monthly_progress.excluded_earlier_post_records }} POST-I records in or before the selected baseline month are included in charts but excluded from matched comparisons.</p>
     {% endif %}
-    <h3>{{ monthly_progress.indicator_label }}</h3>
-    {% if monthly_progress.rows %}
-      <div class="chart-box progress-chart"><canvas id="aim-monthly-progress-chart" role="img" aria-label="Selected indicator: PRE-I baseline and POST-I months">See the monthly comparison table below.</canvas></div>
-      <p>Solid line: POST-I values. Dashed line: selected PRE-I month for the same matched facilities. Unit: {{ monthly_progress.unit }}.</p>
-      <div class="scroller" tabindex="0" role="region" aria-label="Monthly comparison for selected indicator">
-        <table><thead><tr><th>POST-I month</th><th>PRE-I value</th><th>POST-I value</th><th>Change{% if monthly_progress.unit == 'Percent' %} (percentage points){% endif %}</th><th>Relative change (%)</th><th>Result</th><th>Matched facilities</th><th>Coverage / data note</th></tr></thead>
-        <tbody>{% for row in monthly_progress.rows %}<tr>
-          <td>{{ row.3 }}</td><td>{{ row.4|default_if_none:"N/A" }}</td><td>{{ row.5|default_if_none:"N/A" }}</td><td>{{ row.6|default_if_none:"N/A" }}</td><td>{{ row.7|default_if_none:"N/A" }}</td><td>{{ row.8 }}</td><td>{{ row.9 }} / {{ row.10 }} baseline facilities</td><td>{{ row.14 }}</td>
-        </tr>{% endfor %}</tbody></table>
+    <p>Bars and monthly data tables use the same values. Each indicator has its own scale, starting at zero. Reporting facilities may vary by month; use the matched comparison table for like-for-like changes.</p>
+    {% for chart in monthly_progress.indicator_charts %}
+    <article class="indicator-card" id="indicator-{{ chart.key }}">
+      <h3>{{ chart.label }}</h3>
+      <p>Unit: {{ chart.unit }} · Bar scale: 0–{{ chart.scale|floatformat:"-2" }}</p>
+      {% for point in chart.points %}
+      <div class="month-bar">
+        <div class="month-label"><strong>{{ point.month }}</strong><span class="phase-badge {{ point.stage }}">{{ point.phase }}</span></div>
+        <div class="bar-value"><div class="bar-track" aria-hidden="true"><span class="bar-fill {{ point.stage }}" style="width:{{ point.width }}%"></span></div><strong>{{ point.value|default_if_none:"N/A" }}{% if chart.unit == 'Percent' and point.value != None %}%{% endif %}</strong></div>
+        <div class="bar-meta">{{ point.facilities }} facilities · {{ point.records }} records</div>
       </div>
-      <details class="panel"><summary>All indicators — monthly comparisons ({{ monthly_progress.all_rows|length }} rows)</summary>
-        <input class="table-search" type="search" placeholder="Search an indicator or month" aria-label="Search all monthly indicator comparisons">
-        <div class="scroller" tabindex="0" role="region" aria-label="All monthly indicator comparisons"><table>
-          <thead><tr>{% for heading in monthly_progress.headers %}<th>{{ heading }}</th>{% endfor %}</tr></thead>
-          <tbody>{% for row in monthly_progress.all_rows %}<tr>{% for value in row %}<td>{{ value|default_if_none:"N/A" }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      {% empty %}<p>No recorded months match these filters.</p>{% endfor %}
+      <details><summary>Monthly data — same values as this chart</summary>
+        <div class="scroller" tabindex="0" role="region" aria-label="{{ chart.label }} monthly data"><table>
+          <thead><tr><th>Month</th><th>Phase</th><th>Value ({{ chart.unit }})</th><th>Facilities</th><th>Records</th><th>Data note</th></tr></thead>
+          <tbody>{% for point in chart.points %}<tr><td>{{ point.month }}</td><td>{{ point.phase }}</td><td>{{ point.value|default_if_none:"N/A" }}</td><td>{{ point.facilities }}</td><td>{{ point.records }}</td><td>{{ point.note }}</td></tr>{% endfor %}</tbody>
         </table></div>
       </details>
-    {% endif %}
+    </article>
+    {% endfor %}
+    <details class="panel"><summary>Matched PRE-I / POST-I comparisons — all indicators</summary>
+      <p>These comparisons use only facilities reporting in both the selected baseline and each later POST-I month. Values can differ from the all-facility bars above. Change for percentage indicators is in percentage points.</p>
+      <input class="table-search" type="search" placeholder="Search indicator or month" aria-label="Search matched comparisons">
+      <div class="scroller" tabindex="0" role="region" aria-label="Matched comparisons"><table>
+        <thead><tr>{% for heading in monthly_progress.headers %}<th>{{ heading }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in monthly_progress.all_rows %}<tr>{% for value in row %}<td>{{ value|default_if_none:"N/A" }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table></div>
+    </details>
     <details><summary>How to interpret this comparison</summary><p>{{ monthly_progress.note }}</p>
       <p>QBL uses the stored QBL total and categories from AIM-PPH. A higher count does not by itself establish improved coverage. Rates and the stored AIM-PEE percentage use percentage-point differences. A missing month is not a zero.</p>
     </details>
-    <p>The existing Excel export includes the selected timeline and all indicator-month comparisons.</p>
-  </section>
-  {{ monthly_progress.chart|json_script:"aim-monthly-progress-data" }}
-  <section id="aim-modern-charts">
-    <h2>Charts</h2>
-    <div class="charts">
-      {% for chart in ui_charts %}
-      <article class="panel"><h3>{{ chart.title }}</h3>
-        {% if chart.labels %}<div class="chart-box"><canvas id="aim-modern-chart-{{ chart.key }}" role="img" aria-label="{{ chart.title }}">See detailed tables for the data.</canvas></div>
-        {% else %}<p>No data for this chart.</p>{% endif %}
-      </article>
-      {% endfor %}
-    </div>
+    <p>Excel export includes the exact monthly chart values in Monthly_Progress and matched comparisons in All_Indicator_Progress.</p>
   </section>
   <section id="aim-modern-tables">
     <h2>Detailed tables</h2>
@@ -177,8 +180,6 @@
   </section>
   <details class="panel" id="aim-modern-method"><summary>Methodology</summary><p>{{ methodology_note }}</p></details>
 </div>
-{{ ui_charts|json_script:"aim-modern-chart-data" }}
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
 <script>
 (function () {
   "use strict";
@@ -265,50 +266,5 @@ document.getElementById("aim-trend-calendar").addEventListener("change", () => {
   // A baseline selected in one calendar is not a date in the other calendar.
   document.getElementById("aim-trend-baseline").value = "";
 });
-const progressCanvas = document.getElementById("aim-monthly-progress-chart");
-if (progressCanvas) {
-  const progressData = JSON.parse(document.getElementById("aim-monthly-progress-data").textContent);
-  if (!window.Chart) {
-    progressCanvas.parentElement.textContent = "Chart unavailable. Use the monthly comparison table below.";
-  } else {
-    new Chart(progressCanvas, {
-      type: "line",
-      data: {labels: progressData.labels, datasets: [
-        {label: "POST-I value (matched facilities)", data: progressData.post, borderColor: "#07654c", backgroundColor: "#07654c", pointRadius: 4, borderWidth: 3, spanGaps: false, tension: 0},
-        {label: "PRE-I reference (same matched facilities)", data: progressData.baseline, borderColor: "#9c531d", backgroundColor: "#9c531d", borderDash: [7,5], pointRadius: 3, borderWidth: 2, spanGaps: false, tension: 0}
-      ]},
-      options: {responsive: true, maintainAspectRatio: false, interaction: {mode: "index", intersect: false},
-        scales: {y: {beginAtZero: true}},
-        plugins: {legend: {position: "bottom"}, tooltip: {callbacks: {
-          footer: (items) => items.length ? "Matched facilities: " + progressData.facilities[items[0].dataIndex] : ""
-        }}}
-      }
-    });
-  }
-}
-const aimPalette = ["#07654c", "#337f98", "#9c531d", "#76539d", "#4d7734"];
-for (const chart of JSON.parse(document.getElementById("aim-modern-chart-data").textContent)) {
-  const canvas = document.getElementById("aim-modern-chart-" + chart.key);
-  if (!canvas) continue;
-  if (!window.Chart) {
-    canvas.parentElement.textContent = "Chart unavailable. Open Detailed tables to see the data.";
-    continue;
-  }
-  new Chart(canvas, {
-    type: chart.kind,
-    data: {labels: chart.labels, datasets: chart.series.map((series, i) => ({
-      ...series, backgroundColor: aimPalette[i % aimPalette.length],
-      borderColor: aimPalette[i % aimPalette.length], borderRadius: 4
-    }))},
-    options: {
-      indexAxis: chart.horizontal ? "y" : "x",
-      responsive: true, maintainAspectRatio: false,
-      plugins: {legend: {display: chart.series.length > 1}},
-      scales: {[chart.horizontal ? "x" : "y"]: {
-        beginAtZero: true, ...(chart.percent ? {suggestedMax: 100, ticks: {callback: (v) => v + "%"}} : {})
-      }}
-    }
-  });
-}
 </script>
 {% endblock %}

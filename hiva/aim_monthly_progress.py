@@ -20,7 +20,7 @@ RATES = (
 )
 NOTE = (
     'Each POST-I month is compared with the selected PRE-I month using only facilities with records in both. '
-    'The matched facility set can differ by month; the dashed PRE-I reference may therefore change. '
+    'The matched facility set can differ by month. Horizontal bars show all reporting facilities for each month and phase; matched comparisons are identified separately. '
     'Counts are recorded totals, not coverage or proof of clinical improvement. '
     'A zero baseline has no defined relative percentage change; actual change is still shown. '
     'Missing reports and undefined rates are N/A, not zero. PRE_P / PRE-P is displayed as POST-I here; '
@@ -97,6 +97,40 @@ def aggregate(admin, records, is_pph, fields, rates):
     return result
 
 
+MONTH_HEADERS = ['Indicator', 'Unit', 'Month', 'Phase', 'Value shown in chart', 'Reporting facilities', 'Records', 'Data note']
+
+
+def monthly_bars(admin, buckets, is_pph, fields, indicators, rates, calendar):
+    """One observed month/phase per bar, using the same rows for tables/export."""
+    charts = [dict(item, points=[]) for item in indicators]
+    export_rows = []
+    for key in sorted(set(buckets['pre']) | set(buckets['post'])):
+        for stage in ('pre', 'post'):
+            groups = buckets[stage].get(key, {})
+            if not groups:
+                continue
+            records = [r for rows in groups.values() for r in rows]
+            values = aggregate(admin, records, is_pph, fields, rates)
+            for chart in charts:
+                value = values[chart['key']]
+                note = 'All reporting facilities in this month and phase.'
+                if any(len(rows) > 1 for rows in groups.values()):
+                    note += ' Multiple records per facility-month; check for duplicate reporting.'
+                if value is None:
+                    note += ' Missing/negative source value or undefined denominator; not zero.'
+                point = dict(month=month_label(key, calendar), phase='PRE-I' if stage == 'pre' else 'POST-I',
+                             stage=stage, value=value, facilities=len(groups), records=len(records), note=note)
+                chart['points'].append(point)
+                export_rows.append([chart['label'], chart['unit'], point['month'], point['phase'],
+                                    value, len(groups), len(records), note])
+    for chart in charts:
+        maximum = max([float(p['value']) for p in chart['points'] if p['value'] is not None] or [0])
+        chart['scale'] = max(100, maximum) if chart['unit'] == 'Percent' else max(1, maximum)
+        for point in chart['points']:
+            point['width'] = format(float(point['value']) / chart['scale'] * 100, '.4f') if point['value'] is not None else '0'
+    return charts, export_rows
+
+
 def build_monthly_progress(admin, request, is_pph, filters):
     calendar = request.GET.get('trend_calendar', 'gregorian')
     if calendar not in ('gregorian', 'shamsi'):
@@ -140,6 +174,7 @@ def build_monthly_progress(admin, request, is_pph, filters):
                'chart': {'labels': [], 'baseline': [], 'post': [], 'facilities': []},
                'invalid_dates': invalid_dates, 'unclassified': unclassified,
                'message': '', 'baseline_facilities': 0, 'baseline_records': 0, 'excluded_earlier_post_records': 0}
+    context['indicator_charts'], context['month_rows'] = monthly_bars(admin, buckets, is_pph, fields, indicators, rates, calendar)
     if not baseline:
         context['message'] = 'No PRE-I records match the filters. Include the PRE-I month and category, then apply filters.'
         return context
@@ -204,9 +239,9 @@ def build_monthly_progress(admin, request, is_pph, filters):
 def append_progress_workbook(response, progress):
     """Append comparisons to the existing export without recalculating its sheets."""
     workbook = load_workbook(BytesIO(response.content))
-    for name, rows in (('Monthly_Progress', progress['rows']), ('All_Indicator_Progress', progress['all_rows'])):
+    for name, rows in (('Monthly_Progress', progress['month_rows']), ('All_Indicator_Progress', progress['all_rows'])):
         sheet = workbook.create_sheet(name)
-        sheet.append(HEADERS)
+        sheet.append(MONTH_HEADERS if name == 'Monthly_Progress' else HEADERS)
         for row in rows:
             sheet.append(['N/A' if value is None else value for value in row])
         sheet.freeze_panes = 'E2'
