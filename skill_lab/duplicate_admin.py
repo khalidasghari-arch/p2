@@ -13,6 +13,7 @@ from django.db import IntegrityError, router, transaction
 from django.db.models.deletion import Collector, ProtectedError, RestrictedError
 from django.http import Http404, HttpResponseRedirect
 from django.utils import timezone
+from hiva.read_only_access import can_view_all_provinces
 from django.db.models import Q, Count
 from skilllab_review.models import ReviewMerge, ReviewDecision
 from skilllab_review.querysets import archived_ids
@@ -156,7 +157,7 @@ class SkillLabDuplicateMenteeAdminMixin:
         if not all(self.has_view_permission(request, o) for o in (source, target)):
             raise PermissionDenied
         # Historical records may be outside the current province. Do not expose them.
-        if not request.user.is_superuser:
+        if not can_view_all_provinces(request):
             from hiva.admin_utils import user_province
             province = user_province(request)
             province_id = getattr(province, 'id', province)
@@ -321,7 +322,7 @@ class SkillLabDuplicateMenteeAdminMixin:
 
     def _undo_pair(self, request, record, lock=False):
         qs = Staff._base_manager.all()
-        if not request.user.is_superuser:
+        if not can_view_all_provinces(request):
             from hiva.admin_utils import user_province
             province = user_province(request)
             province_id = getattr(province, 'id', province)
@@ -333,7 +334,7 @@ class SkillLabDuplicateMenteeAdminMixin:
         if len(pair) != 2:
             raise PermissionDenied('The original records are not both available in your authorized province.')
         source, target = pair[record.source_id], pair[record.target_id]
-        if not request.user.is_superuser:
+        if not can_view_all_provinces(request):
             history = Record.objects.filter(mentee_name_id__in=pair)
             if history.exclude(session__skill_lab__facility__districtfk__provincefk_id=province_id).exists():
                 raise PermissionDenied('A national administrator must review this history.')
@@ -548,7 +549,7 @@ class SkillLabDuplicateMenteeAdminMixin:
         elif request.method!='GET':raise PermissionDenied
         # Scope the list to records whose current Staff facilities are authorized.
         scope=Staff._base_manager.all()
-        if not request.user.is_superuser:
+        if not can_view_all_provinces(request):
             from hiva.admin_utils import user_province
             province=user_province(request);pid=getattr(province,'id',province)
             scope=scope.filter(hfname__districtfk__provincefk_id=pid) if pid else scope.none()
@@ -577,7 +578,7 @@ class SkillLabDuplicateMenteeAdminMixin:
             request.GET.get('field_name') == 'mentee_name'
         ):
             qs=qs.filter(status=True)
-        if request.user.is_superuser:return qs
+        if can_view_all_provinces(request):return qs
         from hiva.admin_utils import user_province
         province=user_province(request);pid=getattr(province,'id',province)
         return qs.filter(hfname__districtfk__provincefk_id=pid) if pid is not None else qs.none()
@@ -593,7 +594,7 @@ class _ArchivedChoiceMixin:
         field=super().formfield_for_foreignkey(db_field,request,**kwargs)
         if db_field.remote_field.model is Staff and field is not None and field.queryset is not None:
             field.queryset=field.queryset.filter(status=True).exclude(pk__in=archived_ids())
-            if not request.user.is_superuser:
+            if not can_view_all_provinces(request):
                 from hiva.admin_utils import user_province
                 province=user_province(request);pid=getattr(province,'id',province)
                 field.queryset=field.queryset.filter(hfname__districtfk__provincefk_id=pid) if pid is not None else field.queryset.none()

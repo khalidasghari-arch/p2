@@ -8,6 +8,7 @@ from itertools import groupby
 from statistics import mean, median
 
 from django.conf import settings
+from hiva.read_only_access import can_view_all_provinces
 from django.db.models import Count, F, Q
 
 from .models import MentorshipTopics, Staff
@@ -122,14 +123,14 @@ def summarize_learning_history(events, selected_pairs, filters):
 
 def build_dashboard_extensions(request, details_qs, scoped_history_qs, filters, province_id):
     """details_qs is already filtered; scoped_history_qs has authorization only."""
-    if not request.user.is_superuser and province_id is None:
+    if not can_view_all_provinces(request) and province_id is None:
         details_qs = details_qs.none()
         scoped_history_qs = scoped_history_qs.none()
 
     # Current roster counts use province/facility. Activity selections additionally
     # restrict to unique mentees with a matching detail, avoiding join inflation.
     staff = Staff.objects.select_related('hfname__districtfk__provincefk')
-    if not request.user.is_superuser:
+    if not can_view_all_provinces(request):
         staff = staff.filter(hfname__districtfk__provincefk_id=province_id) if province_id is not None else staff.none()
     if filters.get('province'):
         staff = staff.filter(hfname__districtfk__provincefk_id=filters['province'])
