@@ -11223,4 +11223,9 @@ class MPDSRDashboardAdmin(ProvinceRestrictedAdminMixin, admin.ModelAdmin):
         return response
     
 from .aim_dashboard_update import install_aim_dashboard_updates
-install_aim_dashboard_updates(AimPPHDashboardAdmin, AimPEEDashboardAdmin, user_province)
+install_aim_dashboard_updates(
+    AimPPHDashboardAdmin,
+    AimPEEDashboardAdmin,
+    user_province,
+    all_provinces_resolver=can_view_all_provinces,
+)

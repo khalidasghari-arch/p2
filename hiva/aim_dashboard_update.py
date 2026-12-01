@@ -8,6 +8,7 @@ from django.db.models import Q
 from django.http import JsonResponse
 from django.template.response import TemplateResponse
 from .aim_monthly_progress import build_monthly_progress, append_progress_workbook
+from django.contrib.admin import ModelAdmin
 
 FILTERS = (
     ('province', 'Province'), ('facility', 'Facility'),
@@ -164,7 +165,7 @@ def _pph_presentation(data):
     return ui_cards, ui_tables, charts
 
 
-def install_aim_dashboard_updates(pph_admin, pee_admin, province_resolver):
+def install_aim_dashboard_updates(pph_admin, pee_admin, province_resolver,  all_provinces_resolver=None):
     """Call once after both existing dashboard admin classes have been defined.
 
     Patches only their filter/view presentation hooks. Original aggregate,
@@ -178,13 +179,45 @@ def install_aim_dashboard_updates(pph_admin, pee_admin, province_resolver):
         is_pph = cls is pph_admin
 
         def base(self, request, _original=original_base):
+            user = request.user
+
+            if not (
+                user.is_authenticated
+                and user.is_active
+                and user.is_staff
+            ):
+                return self.model._default_manager.none()
+
+            all_provinces_allowed = (
+                user.is_superuser
+                or (
+                    all_provinces_resolver is not None
+                    and all_provinces_resolver(request)
+                )
+            )
+
+            if all_provinces_allowed:
+                # Check authorization BEFORE calling the old restricted
+                # queryset. An already-filtered queryset cannot restore
+                # records from other provinces.
+                return ModelAdmin.get_queryset(
+                    self, request
+                ).select_related(
+                    "aimfacilityname",
+                    "aimfacilityname__districtfk",
+                    "aimfacilityname__districtfk__provincefk",
+                )
+
+            # Preserve restrictions for ordinary provincial users.
             qs = _original(self, request)
-            if request.user.is_superuser:
-                return qs
+
             province = province_resolver(request)
             if province is None:
                 return qs.none()
-            return qs.filter(aimfacilityname__districtfk__provincefk=province)
+
+            return qs.filter(
+                aimfacilityname__districtfk__provincefk=province
+            )
 
         def build(self, request, _original=original_build, _is_pph=is_pph):
             data = _original(self, request)
