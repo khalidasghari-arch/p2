@@ -1,4 +1,5 @@
 from django.contrib import admin
+from .read_only_access import ReadOnlyAdminMixin, can_view_all_provinces
 from .models import (
     Gancohort,
     Gancenrollment,
@@ -24,7 +25,6 @@ from django.urls import reverse
 # ============================================================
 
 _original_get_app_list = admin.AdminSite.get_app_list
-
 
 def custom_get_app_list(self, request, app_label=None):
 
@@ -107,7 +107,7 @@ def user_province(request):
     profile = getattr(request.user, "profile", None) or getattr(request.user, "userprofile", None)
     return getattr(profile, "province", None)
 
-class ProvinceRestrictedAdminMixin:
+class ProvinceRestrictedAdminMixin(ReadOnlyAdminMixin):
     """
     Universal restriction for province-based access.
     Subclasses must implement:
@@ -119,7 +119,7 @@ class ProvinceRestrictedAdminMixin:
 
     def get_queryset(self, request):
         qs = super().get_queryset(request)
-        if request.user.is_superuser:
+        if can_view_all_provinces(request):
             return qs
         prov = user_province(request)
         if prov is None:
@@ -291,7 +291,7 @@ class GancohortAdmin(ProvinceRestrictedAdminMixin, admin.ModelAdmin):
         return {"facility__districtfk__provincefk": user_province(request)}
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        if db_field.name == "facility" and not request.user.is_superuser:
+        if db_field.name == "facility" and not can_view_all_provinces(request):
             prov = user_province(request)
             kwargs["queryset"] = (
                 Facility.objects.filter(districtfk__provincefk=prov).order_by("name")
@@ -392,7 +392,7 @@ class GancenrollmentAdmin(ProvinceRestrictedAdminMixin, admin.ModelAdmin):
         return {"cohortname__facility__districtfk__provincefk": user_province(request)}
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        if db_field.name == "cohortname" and not request.user.is_superuser:
+        if db_field.name == "cohortname" and not can_view_all_provinces(request):
             prov = user_province(request)
             kwargs["queryset"] = (
                 Gancohort.objects.filter(facility__districtfk__provincefk=prov).order_by("cohortname")
@@ -412,7 +412,7 @@ class BaseSessionAdmin(ProvinceRestrictedAdminMixin, admin.ModelAdmin):
         return {"registerid__cohortname__facility__districtfk__provincefk": user_province(request)}
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        if db_field.name == "registerid" and not request.user.is_superuser:
+        if db_field.name == "registerid" and not can_view_all_provinces(request):
             prov = user_province(request)
             kwargs["queryset"] = (
                 Gancenrollment.objects.filter(
