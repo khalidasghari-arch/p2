@@ -147,20 +147,78 @@ class HQIPProvinceFilter(admin.SimpleListFilter):
         return queryset
 
 # ============================================================
-# Province helper (supports user.profile OR user.userprofile)
+# Province access and all-province read-only access
 # ============================================================
 
+ALL_PROVINCES_READ_ONLY_GROUP = "Read-only – All Apps"  # Use your exact group name.
+
+def is_all_provinces_read_only(request):
+    """
+    Active staff members in the designated read-only group.
+    Superusers retain their existing access and permissions.
+    Cache membership for this request only.
+    """
+    user = request.user
+
+    if (
+        not user.is_authenticated
+        or not user.is_active
+        or not user.is_staff
+        or user.is_superuser
+    ):
+        return False
+
+    cache_name = "_all_provinces_read_only"
+
+    if not hasattr(request, cache_name):
+        setattr(
+            request,
+            cache_name,
+            user.groups.filter(
+                name=ALL_PROVINCES_READ_ONLY_GROUP
+            ).exists(),
+        )
+
+    return getattr(request, cache_name)
+
+def can_view_all_provinces(request):
+    return (
+        request.user.is_superuser
+        or is_all_provinces_read_only(request)
+    )
+
+
 def user_province(request):
+    """
+    Preserve the existing province helper.
+
+    Do not use None to identify all-province read-only access:
+    None also means that a provincial user has no assigned province.
+    """
     if request.user.is_superuser:
         return None
-    profile = getattr(request.user, "profile", None) or getattr(request.user, "userprofile", None)
+
+    profile = (
+        getattr(request.user, "profile", None)
+        or getattr(request.user, "userprofile", None)
+    )
+
     return getattr(profile, "province", None)
+
 
 class ProvinceRestrictedAdminMixin:
     """
-    Universal restriction for province-based access.
-    Subclasses must implement:
-      - province_filter_kwargs(request) -> dict of filters
+    Superusers:
+        Existing permissions and all-province access.
+
+    Designated read-only group:
+        All-province visibility, subject to model view permissions.
+        No add, change, delete or bulk admin actions.
+
+    Other users:
+        Existing province restrictions and permissions.
+
+    Subclasses must implement province_filter_kwargs(request).
     """
 
     def province_filter_kwargs(self, request):
@@ -168,44 +226,64 @@ class ProvinceRestrictedAdminMixin:
 
     def get_queryset(self, request):
         qs = super().get_queryset(request)
-        if request.user.is_superuser:
+
+        if can_view_all_provinces(request):
             return qs
-        prov = user_province(request)
-        if prov is None:
+
+        if user_province(request) is None:
             return qs.none()
+
         return qs.filter(**self.province_filter_kwargs(request))
 
     def _obj_in_scope(self, request, obj):
         return self.get_queryset(request).filter(pk=obj.pk).exists()
 
     def has_view_permission(self, request, obj=None):
-        base = super().has_view_permission(request, obj=obj)
-        if not base:
+        if not super().has_view_permission(request, obj=obj):
             return False
-        if obj is None or request.user.is_superuser:
+
+        if obj is None:
             return True
+
         return self._obj_in_scope(request, obj)
 
-    def has_change_permission(self, request, obj=None):
-        base = super().has_change_permission(request, obj=obj)
-        if not base:
+    def has_add_permission(self, request):
+        if is_all_provinces_read_only(request):
             return False
+
+        return super().has_add_permission(request)
+
+    def has_change_permission(self, request, obj=None):
+        if is_all_provinces_read_only(request):
+            return False
+
+        if not super().has_change_permission(request, obj=obj):
+            return False
+
         if obj is None or request.user.is_superuser:
             return True
+
         return self._obj_in_scope(request, obj)
 
     def has_delete_permission(self, request, obj=None):
-        base = super().has_delete_permission(request, obj=obj)
-        if not base:
+        if is_all_provinces_read_only(request):
             return False
+
+        if not super().has_delete_permission(request, obj=obj):
+            return False
+
         if obj is None or request.user.is_superuser:
             return True
+
         return self._obj_in_scope(request, obj)
 
-# ============================================================
-# Reusable filters
-# ============================================================
+    def get_actions(self, request):
+        if is_all_provinces_read_only(request):
+            # Prevent custom bulk actions from modifying records.
+            return {}
 
+        return super().get_actions(request)
+    
 class ProvinceFromFacilityFilter(admin.SimpleListFilter):
     title = "Province"
     parameter_name = "province"
