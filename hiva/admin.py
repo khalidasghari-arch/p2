@@ -9475,9 +9475,16 @@ class AimPEEDashboardAdmin(ProvinceRestrictedAdminMixin, admin.ModelAdmin):
         return {"aimfacilityname__districtfk__provincefk": user_province(request)}
 
     def _base_queryset(self, request):
-        # Use the existing mixin so staff without a province receive no records.
-        return self.get_queryset(request).select_related(
-            "aimfacilityname", "aimfacilityname__districtfk",
+        if can_view_all_provinces(request):
+            # Authorized all-province viewers and superusers.
+            qs = admin.ModelAdmin.get_queryset(self, request)
+        else:
+            # Retain existing restrictions for provincial users.
+            qs = self.get_queryset(request)
+
+        return qs.select_related(
+            "aimfacilityname",
+            "aimfacilityname__districtfk",
             "aimfacilityname__districtfk__provincefk",
         )
 
