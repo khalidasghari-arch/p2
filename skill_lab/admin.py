@@ -26,15 +26,8 @@ from .models import (
     SkillLabDashboard,
 )
 
-try:
-    from hiva.admin_utils import ProvinceRestrictedAdminMixin, user_province
-except Exception:
-    class ProvinceRestrictedAdminMixin:
-        def province_filter_kwargs(self, request):
-            return {}
-
-    def user_province(request):
-        return None
+from hiva.read_only_access import (ProvinceRestrictedAdminMixin, user_province,
+    ReadOnlyAdminMixin, can_view_all_provinces)
 
 
 # =========================================================
@@ -200,7 +193,7 @@ class SkillLabSessionAdminForm(forms.ModelForm):
 # =========================================================
 # Inline
 # =========================================================
-class SkillLabParticipantRecordInline(admin.TabularInline):
+class SkillLabParticipantRecordInline(ReadOnlyAdminMixin, admin.TabularInline):
     model = SkillLabParticipantRecord
     form = SkillLabParticipantRecordForm
     extra = 1
@@ -234,7 +227,7 @@ class SkillLabParticipantRecordInline(admin.TabularInline):
         province = user_province(request)
 
         # Show all mentees in user's province, not only the skill lab facility.
-        if db_field.name == "mentee_name" and province and not request.user.is_superuser:
+        if db_field.name == "mentee_name" and province and not can_view_all_provinces(request):
             kwargs["queryset"] = Skill_Lab_Mentee.objects.filter(
                 hfname__districtfk__provincefk=province
             ).select_related("hfname", "position").order_by("firstname", "lastname")
@@ -245,7 +238,7 @@ class SkillLabParticipantRecordInline(admin.TabularInline):
 # Thematic Area
 # =========================================================
 @admin.register(ThematicArea)
-class ThematicAreaAdmin(SkillLabAdminMediaMixin, admin.ModelAdmin):
+class ThematicAreaAdmin(ReadOnlyAdminMixin, SkillLabAdminMediaMixin, admin.ModelAdmin):
     list_display = ("name", "shortname", "hqip_area")
     search_fields = ("name", "shortname", "hqip_area__name")
     list_select_related = ("hqip_area",)
@@ -256,7 +249,7 @@ class ThematicAreaAdmin(SkillLabAdminMediaMixin, admin.ModelAdmin):
 # Skill Lab Topic
 # =========================================================
 @admin.register(SkillLabTopic)
-class SkillLabTopicAdmin(SkillLabAdminMediaMixin, admin.ModelAdmin):
+class SkillLabTopicAdmin(ReadOnlyAdminMixin, SkillLabAdminMediaMixin, admin.ModelAdmin):
     list_display = ("name", "shortname", "thematicfk", "nameeng")
     search_fields = ("name", "shortname", "thematicfk__name", "nameeng")
     list_filter = ("thematicfk",)
@@ -267,7 +260,7 @@ class SkillLabTopicAdmin(SkillLabAdminMediaMixin, admin.ModelAdmin):
 # Skill Lab
 # =========================================================
 @admin.register(SkillLab)
-class SkillLabAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin, admin.ModelAdmin):
+class SkillLabAdmin(ReadOnlyAdminMixin, SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin, admin.ModelAdmin):
     list_display = (
         "name",
         "facility",
@@ -313,7 +306,7 @@ class SkillLabAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin, admin
         ).annotate(_session_count=Count("sessions"))
 
         province = user_province(request)
-        if province and not request.user.is_superuser:
+        if province and not can_view_all_provinces(request):
             qs = qs.filter(facility__districtfk__provincefk=province)
         return qs
 
@@ -348,7 +341,7 @@ class SkillLabAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin, admin
 
 
 @admin.register(SkillLabSession)
-class SkillLabSessionAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin, admin.ModelAdmin):
+class SkillLabSessionAdmin(ReadOnlyAdminMixin, SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin, admin.ModelAdmin):
     form = SkillLabSessionAdminForm
     inlines = [SkillLabParticipantRecordInline]
 
@@ -462,7 +455,7 @@ class SkillLabSessionAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
         province = user_province(request)
 
-        if db_field.name in ("mentor_name", "mentor") and province and not request.user.is_superuser:
+        if db_field.name in ("mentor_name", "mentor") and province and not can_view_all_provinces(request):
             qs = db_field.remote_field.model.objects.all()
             qs = safe_filter_by_user_province(qs, province)
             kwargs["queryset"] = safe_order_by(qs, "name", "firstname", "first_name")
@@ -480,7 +473,7 @@ class SkillLabSessionAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin
         ).annotate(_participant_count=Count("participant_records"))
 
         province = user_province(request)
-        if province and not request.user.is_superuser:
+        if province and not can_view_all_provinces(request):
             qs = qs.filter(skill_lab__facility__districtfk__provincefk=province)
 
         return qs
@@ -729,7 +722,7 @@ class SkillLabSessionAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin
 
 
 @admin.register(SkillLabDashboard)
-class SkillLabDashboardAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin, admin.ModelAdmin):
+class SkillLabDashboardAdmin(ReadOnlyAdminMixin, SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin, admin.ModelAdmin):
     change_list_template = "admin/skilllab/dashboard.html"
 
     def has_add_permission(self, request):
@@ -815,7 +808,10 @@ class SkillLabDashboardAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMix
         )
 
         province = user_province(request)
-        if province and not request.user.is_superuser:
+        if not can_view_all_provinces(request) and province is None:
+            sessions_qs = sessions_qs.none()
+            participants_qs = participants_qs.none()
+        if province and not can_view_all_provinces(request):
             sessions_qs = sessions_qs.filter(
                 skill_lab__facility__districtfk__provincefk=province
             )
@@ -890,7 +886,9 @@ class SkillLabDashboardAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMix
             "skill_lab__facility__districtfk__provincefk"
         )
 
-        if province and not request.user.is_superuser:
+        if not can_view_all_provinces(request) and province is None:
+            option_sessions = option_sessions.none()
+        if province and not can_view_all_provinces(request):
             option_sessions = option_sessions.filter(
                 skill_lab__facility__districtfk__provincefk=province
             )
@@ -1437,7 +1435,9 @@ class SkillLabDashboardAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMix
         # query is scoped by the selected provinces/facilities, but deliberately
         # ignores the display date range so cumulative labs include earlier history.
         lab_history_qs = SkillLabSession.objects.all()
-        if province and not request.user.is_superuser:
+        if not can_view_all_provinces(request) and province is None:
+            lab_history_qs = lab_history_qs.none()
+        if province and not can_view_all_provinces(request):
             lab_history_qs = lab_history_qs.filter(
                 skill_lab__facility__districtfk__provincefk=province
             )
@@ -2235,7 +2235,7 @@ class SkillLabDashboardAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMix
 # Participant Record
 # =========================================================
 @admin.register(SkillLabParticipantRecord)
-class SkillLabParticipantRecordAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin, admin.ModelAdmin):
+class SkillLabParticipantRecordAdmin(ReadOnlyAdminMixin, SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin, admin.ModelAdmin):
     form = SkillLabParticipantRecordForm
 
     list_display = (
@@ -2318,7 +2318,7 @@ class SkillLabParticipantRecordAdmin(SkillLabAdminMediaMixin, ProvinceRestricted
         province = user_province(request)
 
         # Show all mentees in user's province, not limited to one facility.
-        if db_field.name == "mentee_name" and province and not request.user.is_superuser:
+        if db_field.name == "mentee_name" and province and not can_view_all_provinces(request):
             kwargs["queryset"] = Skill_Lab_Mentee.objects.filter(
                 hfname__districtfk__provincefk=province
             ).select_related("hfname", "position").order_by("firstname", "lastname")
@@ -2337,7 +2337,7 @@ class SkillLabParticipantRecordAdmin(SkillLabAdminMediaMixin, ProvinceRestricted
             "mentee_name",
         )
         province = user_province(request)
-        if province and not request.user.is_superuser:
+        if province and not can_view_all_provinces(request):
             qs = qs.filter(session__skill_lab__facility__districtfk__provincefk=province)
         return qs
 
@@ -2395,7 +2395,7 @@ class SkillLabParticipantRecordAdmin(SkillLabAdminMediaMixin, ProvinceRestricted
 # Skill Lab Mentee
 # =========================================================
 @admin.register(Skill_Lab_Mentee)
-class SkillLabMenteeAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin, admin.ModelAdmin):
+class SkillLabMenteeAdmin(ReadOnlyAdminMixin, SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin, admin.ModelAdmin):
     list_display = (
         "firstname",
         "lastname",
@@ -2427,7 +2427,7 @@ class SkillLabMenteeAdmin(SkillLabAdminMediaMixin, ProvinceRestrictedAdminMixin,
             "position",
         )
         province = user_province(request)
-        if province and not request.user.is_superuser:
+        if province and not can_view_all_provinces(request):
             qs = qs.filter(hfname__districtfk__provincefk=province)
         return qs
 

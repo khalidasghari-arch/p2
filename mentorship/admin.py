@@ -10,7 +10,8 @@ from .models import (
     ThematicMentorship, MentorshipTopics, MenteeTopicStatus,
     Mentorshipvisit, Mentorshipdetails, Staff, MentorshipDashboard,
 )
-from hiva.admin_utils import ProvinceRestrictedAdminMixin, user_province
+from hiva.read_only_access import (ProvinceRestrictedAdminMixin, user_province,
+    ReadOnlyAdminMixin, can_view_all_provinces)
 from django.utils.html import format_html
 from mentorship.recommender import recommend_next_for_staff_in_facility
 from django.db.models import Count, Q
@@ -56,12 +57,12 @@ def _prov_id(request):
 # =====================================================
 
 @admin.register(ThematicMentorship)
-class ThematicMentorshipAdmin(admin.ModelAdmin):
+class ThematicMentorshipAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("id", "name", "shortname", "hqip_area")
     search_fields = ("name", "shortname")
 
 @admin.register(MentorshipTopics)
-class MentorshipTopicsAdmin(admin.ModelAdmin):
+class MentorshipTopicsAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("id", "thematicfk", "shortname", "name", "nameeng", "namedari", "namepashto")
     list_filter = ("thematicfk",)
     search_fields = ("name", "shortname", "namedari", "namepashto", "nameeng")
@@ -71,7 +72,7 @@ class MentorshipTopicsAdmin(admin.ModelAdmin):
 # =====================================================
 
 @admin.register(Staff)
-class StaffAdmin(DuplicateMenteeAdminMixin, admin.ModelAdmin):
+class StaffAdmin(ReadOnlyAdminMixin, DuplicateMenteeAdminMixin, admin.ModelAdmin):
     list_display = ("id", "hfname", "tazkiranumber", "firstname", "lastname", "fathername", "position", "gender", "status")
     list_filter = ("hfname", "status", "position")
     search_fields = ("firstname", "lastname", "tazkiranumber", "id")
@@ -102,7 +103,7 @@ class StaffAdmin(DuplicateMenteeAdminMixin, admin.ModelAdmin):
 
     def get_queryset(self, request):
         qs = super().get_queryset(request).exclude(pk__in=archived_ids())
-        if request.user.is_superuser:
+        if can_view_all_provinces(request):
             return qs
 
         prov_id = _prov_id(request)
@@ -119,7 +120,7 @@ class StaffAdmin(DuplicateMenteeAdminMixin, admin.ModelAdmin):
         return initial
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        if db_field.name == "hfname" and not request.user.is_superuser:
+        if db_field.name == "hfname" and not can_view_all_provinces(request):
             Facility = db_field.remote_field.model
 
             facility_id = self._facility_id_from_popup_context(request)
@@ -191,7 +192,7 @@ class MentorshipdetailsInlineForm(forms.ModelForm):
 # - Topic dropdown shows ALL topics (NO FILTERING)
 # =====================================================
 
-class MentorshipdetailsInline(admin.TabularInline):
+class MentorshipdetailsInline(ReadOnlyAdminMixin, admin.TabularInline):
     formset = PriorLearningInlineFormSet
     model = Mentorshipdetails
     form = MentorshipdetailsInlineForm
@@ -223,7 +224,7 @@ class MentorshipdetailsInline(admin.TabularInline):
             else:
                 kwargs["queryset"] = Staff.objects.none()
 
-        if db_field.name == "mentor" and not request.user.is_superuser:
+        if db_field.name == "mentor" and not can_view_all_provinces(request):
             prov_id = _prov_id(request)
             Assessor = db_field.remote_field.model
             kwargs["queryset"] = Assessor.objects.filter(
@@ -266,6 +267,16 @@ class MentorshipDashboardMixin:
         return custom_urls + urls
 
     def facility_dashboard_view(self, request, facility_id):
+        from django.core.exceptions import PermissionDenied
+        if not self.has_view_permission(request):
+            raise PermissionDenied
+        if not can_view_all_provinces(request):
+            prov_id = _prov_id(request)
+            FacilityModel = Staff._meta.get_field("hfname").remote_field.model
+            if prov_id is None or not FacilityModel.objects.filter(
+                pk=facility_id, districtfk__provincefk_id=prov_id
+            ).exists():
+                raise PermissionDenied
         # Active mentees in this facility
         mentees = Staff.objects.filter(hfname_id=facility_id, status=True)
         total_mentees = mentees.count()
@@ -562,7 +573,7 @@ class MentorshipVisitAdminForm(forms.ModelForm):
         return cleaned
     
 @admin.register(Mentorshipvisit)
-class MentorshipvisitAdmin(PriorLearningVisitAdminMixin, ProvinceRestrictedAdminMixin, 
+class MentorshipvisitAdmin(ReadOnlyAdminMixin, PriorLearningVisitAdminMixin, ProvinceRestrictedAdminMixin, 
 MentorshipDashboardMixin, admin.ModelAdmin):
     form = MentorshipVisitAdminForm   # 👈 ADD THIS
     actions = [export_selected_mentorship_large]
@@ -795,7 +806,7 @@ MentorshipDashboardMixin, admin.ModelAdmin):
         return {"facilityfk__districtfk__provincefk_id": prov_id} if prov_id else {"pk__in": []}
 
     def formfield_for_foreignkey(self, db_field, request, **kwargs):
-        if db_field.name == "facilityfk" and not request.user.is_superuser:
+        if db_field.name == "facilityfk" and not can_view_all_provinces(request):
             Facility = db_field.remote_field.model
             prov_id = _prov_id(request)
             kwargs["queryset"] = Facility.objects.filter(
@@ -829,7 +840,7 @@ MentorshipDashboardMixin, admin.ModelAdmin):
         return JsonResponse(list(topics), safe=False)
     
 @admin.register(MentorshipDashboard)
-class MentorshipDashboardAdmin(ProvinceRestrictedAdminMixin, admin.ModelAdmin):
+class MentorshipDashboardAdmin(ReadOnlyAdminMixin, ProvinceRestrictedAdminMixin, admin.ModelAdmin):
     change_list_template = "admin/mentorship/dashboard_with_ls_matrix.html"
     # ------------------------------------------------------------
     # Dashboard permissions
@@ -895,7 +906,7 @@ class MentorshipDashboardAdmin(ProvinceRestrictedAdminMixin, admin.ModelAdmin):
             mentorshipvistfk__isnull=False
         )
         prov_id = _prov_id(request)
-        if not request.user.is_superuser:
+        if not can_view_all_provinces(request):
             if prov_id is None:
                 return visits_qs.none(), details_qs.none()
             visits_qs = visits_qs.filter(
@@ -981,7 +992,7 @@ class MentorshipDashboardAdmin(ProvinceRestrictedAdminMixin, admin.ModelAdmin):
         )
         Mentor = Mentorshipdetails._meta.get_field("mentor").remote_field.model
         mentor_choices = Mentor.objects.all()
-        if not request.user.is_superuser:
+        if not can_view_all_provinces(request):
             prov_id = _prov_id(request)
             mentor_choices = mentor_choices.filter(province_id=prov_id) if prov_id is not None else mentor_choices.none()
         if filters["province"]:
@@ -1644,7 +1655,7 @@ class MentorshipDashboardAdmin(ProvinceRestrictedAdminMixin, admin.ModelAdmin):
         return response
 
 @admin.register(MentorshipEmailRecipient)
-class MentorshipEmailRecipientAdmin(admin.ModelAdmin):
+class MentorshipEmailRecipientAdmin(ReadOnlyAdminMixin, admin.ModelAdmin):
     list_display = ("email", "enabled")
     list_editable = ("enabled",)
     list_filter = ("enabled",)
