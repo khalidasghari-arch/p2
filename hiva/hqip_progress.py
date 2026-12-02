@@ -17,10 +17,16 @@ def progress_context(admin, request):
         allowed = allowed.filter(facilityfk__districtfk__provincefk_id=pid) if pid else allowed.none()
     filters = {}
     errors = []
-    for key in ('province', 'district', 'facility_type', 'facility', 'area', 'section', 'standard', 'criterion', 'baseline', 'comparison'):
+    multi_keys = ('province', 'district', 'facility_type', 'facility', 'area', 'section', 'standard', 'criterion')
+    for key in multi_keys:
+        values = [v.strip() for v in request.GET.getlist(key) if v.strip()]
+        filters[key] = list(dict.fromkeys(v for v in values if v.isascii() and v.isdigit()))
+        if len(filters[key]) != len(set(values)):
+            errors.append('Invalid filter value. Reset the filters and try again.')
+    for key in ('baseline', 'comparison'):
         value = request.GET.get(key, '').strip()
-        filters[key] = value if value.isdigit() else ''
-        if value and not value.isdigit():
+        filters[key] = value if value.isascii() and value.isdigit() else ''
+        if value and not filters[key]:
             errors.append('Invalid filter value. Reset the filters and try again.')
     def options(qs, path):
         return [{'id':pk, 'name':name} for pk,name in qs.order_by(path+'__name',path+'__pk').values_list(path+'__pk',path+'__name').distinct()]
@@ -36,18 +42,18 @@ def progress_context(admin, request):
         if key == 'area':
             areas = options(headers, 'areafk')
         if filters[key]:
-            headers = headers.filter(**{path:filters[key]})
+            headers = headers.filter(**{path+"__in":filters[key]})
     from .models import HQIPAssessment
     from django.db.models import F
     detail_options = {}
     for key,path in (('section','criteriafk__standardfk__sectionfk'),('standard','criteriafk__standardfk'),('criterion','criteriafk')):
         lines = HQIPAssessment.objects.filter(header__in=headers, criteriafk__standardfk__sectionfk__areafk_id=F('header__areafk_id'))
-        if key != 'section' and filters['section']: lines = lines.filter(criteriafk__standardfk__sectionfk_id=filters['section'])
-        if key == 'criterion' and filters['standard']: lines = lines.filter(criteriafk__standardfk_id=filters['standard'])
+        if key != 'section' and filters['section']: lines = lines.filter(criteriafk__standardfk__sectionfk_id__in=filters['section'])
+        if key == 'criterion' and filters['standard']: lines = lines.filter(criteriafk__standardfk_id__in=filters['standard'])
         detail_options[key+'_options'] = sort_hierarchy(options(lines,path), key)
         # Apply earlier choices to dependent option lists; full selection below.
         if filters[key]:
-            headers = headers.filter(pk__in=lines.filter(**{path+'_id':filters[key]}).values('header_id'))
+            headers = headers.filter(pk__in=lines.filter(**{path+'_id__in':filters[key]}).values('header_id'))
     # Chronology is the earliest recorded assessment date, not a guessed round ID.
     rounds_by_id = {}
     for rid,name,day in headers.order_by('assessmentdate','assessmenttype_id').values_list('assessmenttype_id','assessmenttype__name','assessmentdate'):
@@ -93,13 +99,15 @@ def progress_context(admin, request):
             'baseline_headers':0,'comparison_headers':0,'duplicate_header_groups':0,
             'largest_gain':None,'highest_score':None,
             'methodology': 'Standard = YES / (YES + NO); section = mean of scored standards; thematic area = mean of scored sections; overall = mean of scored thematic areas. N/A and missing scores are excluded from the standard denominator. The existing dashboard scoring functions are reused; scores are not averaged from the slide.'}
+    if request.GET.get('_filter_options') == '1':
+        return data
     if errors:
         return data
     selected = headers.filter(assessmenttype_id__in=[r['id'] for r in selected_rounds])
     if full_export or active_tab=='narration':data.update(assessment_details(selected,selected_rounds))
     raw = admin._hqip_standard_rows(selected)
-    if filters['section']:raw = [r for r in raw if str(r['section_id'])==filters['section']]
-    if filters['standard']:raw = [r for r in raw if str(r['standard_id'])==filters['standard']]
+    if filters['section']:raw = [r for r in raw if str(r['section_id']) in filters['section']]
+    if filters['standard']:raw = [r for r in raw if str(r['standard_id']) in filters['standard']]
     if filters['criterion']:
         # Reaggregate only the chosen criterion; keep the established rollup hierarchy.
         raw = criterion_counts(selected, filters, None)
@@ -215,7 +223,7 @@ def export_progress(data):
     ws.append(['Round mode', 'All available rounds (includes new rounds)' if data['all_rounds_mode'] else 'Selected rounds only'])
     for r in data['round_coverage']:
         ws.append(['Coverage: '+r['name'], str(r['matched_pairs'])+' matched pairs; '+str(r['excluded_pairs'])+' excluded'])
-    for key,value in data['filters'].items(): ws.append(['Filter: '+key,value or 'All'])
+    for key,value in data['filters'].items(): ws.append(['Filter: '+key,(', '.join(value) if isinstance(value, list) else value) or 'All'])
     for error in data['errors']: ws.append(['Notice',error])
     for group in data['groups']:
         sheet = wb.create_sheet({'thematic':'Thematic areas','province':'Provinces','facility_type':'Facility types','facility':'Health facilities','section':'Sections','standard':'Standards','criterion':'Verification criteria'}[group['key']])
@@ -275,7 +283,7 @@ def criterion_counts(headers, filters, matched, by_facility=False):
     from django.db.models import Count,F,Q
     qs=HQIPAssessment.objects.filter(header__in=headers,criteriafk__standardfk__sectionfk__areafk_id=F('header__areafk_id'))
     for key,path in (('section','criteriafk__standardfk__sectionfk_id'),('standard','criteriafk__standardfk_id'),('criterion','criteriafk_id')):
-        if filters.get(key):qs=qs.filter(**{path:filters[key]})
+        if filters.get(key):qs=qs.filter(**{path+"__in":filters[key]})
     if matched is not None:
         by_area=defaultdict(set)
         for fid,aid in matched:by_area[aid].add(fid)
@@ -440,7 +448,7 @@ def build_cross_comparison(admin,headers,kept,meta,filters,rounds,matched,level,
         from django.db.models import Q
         catalog=HQIPAssessment.objects.filter(header__in=headers,criteriafk__standardfk__sectionfk__areafk_id=F('header__areafk_id'))
         for fkey,path in (('section','criteriafk__standardfk__sectionfk_id'),('standard','criteriafk__standardfk_id'),('criterion','criteriafk_id')):
-            if filters.get(fkey):catalog=catalog.filter(**{path:filters[fkey]})
+            if filters.get(fkey):catalog=catalog.filter(**{path+"__in":filters[fkey]})
         by_area=defaultdict(set)
         for fid,aid in matched:by_area[aid].add(fid)
         condition=Q(pk__in=[])
@@ -472,7 +480,7 @@ def build_cross_comparison(admin,headers,kept,meta,filters,rounds,matched,level,
            'start':(number-1)*size+1 if total else 0,'end':min(number*size,total)}
     if level=='criterion':
         query_filters={**filters}
-        if item_id is not None:query_filters['criterion']=str(item_id)
+        if item_id is not None:query_filters['criterion']=[str(item_id)]
         else:query_filters['_criterion_ids']=[row['id'] for row in chosen]
         source=criterion_counts(headers,query_filters,matched,by_facility=True)
         source=[{**row,**meta[row['facility_id']]} for row in source]
