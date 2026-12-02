@@ -10,8 +10,8 @@ def progress_context(admin, request):
         raise PermissionDenied
     # Explicit fail-closed province check supplements the inherited admin mixin.
     allowed = admin.get_queryset(request)
-    if not request.user.is_superuser:
-        from .admin import user_province
+    from .admin import can_view_all_provinces, user_province
+    if not can_view_all_provinces(request):
         province = user_province(request)
         pid = getattr(province, 'pk', province)
         allowed = allowed.filter(facilityfk__districtfk__provincefk_id=pid) if pid else allowed.none()
