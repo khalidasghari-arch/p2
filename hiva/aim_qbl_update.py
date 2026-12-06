@@ -1,5 +1,7 @@
 """Focused AIM-PPH presentation update; uses the existing authorized queryset."""
 from functools import wraps
+from django.contrib.admin.utils import quote
+from django.urls import reverse, NoReverseMatch
 from .aim_monthly_progress import QBL_FIELDS, registry, aggregate, month_key, month_label, phase
 
 
@@ -20,6 +22,29 @@ def qbl_checks(row):
     if measured is not None and total is not None and measured > total:
         issues.append('Measured QBL exceeds all births; coverage withheld')
     return measured, total, '; '.join(issues)
+
+
+def add_record_links(dashboard_admin, request, issues):
+    """Link only records visible in the source model's own admin scope."""
+    concrete = dashboard_admin.model._meta.concrete_model
+    record_admin = dashboard_admin.admin_site._registry.get(concrete)
+    if record_admin is None or not issues:
+        return
+    objects = record_admin.get_queryset(request).filter(
+        pk__in=[row['id'] for row in issues]
+    ).in_bulk()
+    for row in issues:
+        obj = objects.get(row['id'])
+        if obj is None or not record_admin.has_view_or_change_permission(request, obj):
+            continue
+        try:
+            row['record_url'] = reverse(
+                f'{dashboard_admin.admin_site.name}:{concrete._meta.app_label}_{concrete._meta.model_name}_change',
+                args=[quote(obj.pk)],
+            )
+        except NoReverseMatch:
+            # Keep the record number readable if this admin URL is unavailable.
+            continue
 
 
 def install_qbl_update(admin_class):
@@ -58,6 +83,7 @@ def install_qbl_update(admin_class):
                     province=row['aimfacilityname__districtfk__provincefk__name'],
                     month=month_label(key, calendar) if key else 'Invalid date',
                     stored=row['qbl_total'], calculated=measured, births=births, issue=issue))
+        add_record_links(self, request, issues)
         for point in chart['points']:
             subset = [r for r in records if (k := month_key(r[yf], r[mf])) is not None
                       and month_label(k, calendar) == point['month'] and phase(r['bl_progress']) == point['stage']]

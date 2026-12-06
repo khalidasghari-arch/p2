@@ -16,7 +16,7 @@
   </table></div>
   <details><summary>QBL calculation checks — {{ qbl_validation|length }} flagged records</summary>
   <div class="scroller"><table><thead><tr><th>Record</th><th>Province</th><th>Facility</th><th>Month</th><th>Stored QBL total</th><th>Calculated QBL total</th><th>All births</th><th>Issue</th></tr></thead>
-  <tbody>{% for r in qbl_validation %}<tr><td>{{ r.id }}</td><td>{{ r.province }}</td><td>{{ r.facility }}</td><td>{{ r.month }}</td><td>{{ r.stored|default_if_none:"N/A" }}</td><td>{{ r.calculated|default_if_none:"N/A" }}</td><td>{{ r.births|default_if_none:"N/A" }}</td><td>{{ r.issue }}</td></tr>{% empty %}<tr><td colspan="8">No QBL calculation issues found.</td></tr>{% endfor %}</tbody></table></div>
+  <tbody>{% for r in qbl_validation %}<tr><td>{% if r.record_url %}<a href="{{ r.record_url }}" target="_blank" rel="noopener" aria-label="View AIM-PPH record {{ r.id }} (opens in a new tab)">{{ r.id }} — View record</a>{% else %}{{ r.id }}{% endif %}</td><td>{{ r.province }}</td><td>{{ r.facility }}</td><td>{{ r.month }}</td><td>{{ r.stored|default_if_none:"N/A" }}</td><td>{{ r.calculated|default_if_none:"N/A" }}</td><td>{{ r.births|default_if_none:"N/A" }}</td><td>{{ r.issue }}</td></tr>{% empty %}<tr><td colspan="8">No QBL calculation issues found.</td></tr>{% endfor %}</tbody></table></div>
   </details>
 </section>
 {% endif %}
