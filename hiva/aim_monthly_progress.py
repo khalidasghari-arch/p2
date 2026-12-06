@@ -11,7 +11,9 @@ from openpyxl.styles import Font, PatternFill, Alignment
 from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 
 SHAMSI = ('', 'Hamal', 'Saur', 'Jauza', 'Saratan', 'Asad', 'Sonbola', 'Mizan', 'Aqrab', 'Qaws', 'Jadi', 'Dalw', 'Hoot')
+QBL_FIELDS = ('qbl_0_500', 'qbl_501_999', 'qbl_1000_1499', 'qbl_1500_1999', 'qbl_2000_2499', 'qbl_2500_plus')
 RATES = (
+    ('qbl_coverage', 'QBL measured among all births (%)', 'qbl_total', 'total_births'),
     ('csection_rate', 'C-section rate (%)', 'births_csection', 'total_births'),
     ('oxytocin_rate', 'Oxytocin rate (%)', 'oxytocin_immediate', 'total_births'),
     ('pph_rate', 'PPH rate (%)', 'pph_total', 'total_births'),
@@ -25,7 +27,7 @@ NOTE = (
     'Counts are recorded totals, not coverage or proof of clinical improvement. '
     'A zero baseline has no defined relative percentage change; actual change is still shown. '
     'Missing reports and undefined rates are N/A, not zero. PRE_P / PRE-P is displayed as POST-I here; '
-    'stored values and existing dashboard calculations are unchanged. All top filters apply, including Period and calendar selections.'
+    'Stored records are unchanged. QBL total is calculated from the six measured categories, excluding unknown. QBL coverage uses vaginal plus C-section births. All top filters apply, including Period and calendar selections.'
 )
 HEADERS = ['Indicator', 'Unit', 'PRE-I month', 'POST-I month', 'PRE-I value (matched facilities)',
            'POST-I value (matched facilities)', 'Change', 'Relative change (%)', 'Result',
@@ -87,6 +89,7 @@ def aggregate(admin, records, is_pph, fields, rates):
     if is_pph:
         for key, components in (
             ('total_births', ('births_vaginal', 'births_csection')),
+            ('qbl_total', QBL_FIELDS),
             ('pph_total', ('pph_vaginal_501_999', 'pph_cs_1000_plus', 'pph_referral_in_outside_aim', 'pph_referral_in_aim')),
         ):
             result[key] = (sum(result[f] for f in components)
@@ -95,6 +98,12 @@ def aggregate(admin, records, is_pph, fields, rates):
         n, d = result[numerator], result[denominator]
         result[key] = (round(float(n * 100 / d), 1 if is_pph else 2)
                        if n is not None and d is not None and d > 0 else None)
+    if is_pph and any(
+        all(r.get(f) is not None and r[f] >= 0 for f in QBL_FIELDS + ('births_vaginal', 'births_csection'))
+        and sum(r[f] for f in QBL_FIELDS) > r['births_vaginal'] + r['births_csection']
+        for r in records
+    ):
+        result['qbl_coverage'] = None
     return result
 
 
@@ -299,6 +308,17 @@ def append_progress_workbook(response, progress):
             sheet.append(['N/A' if value is None else value for value in row])
         sheet.freeze_panes = 'E2'
         sheet.auto_filter.ref = sheet.dimensions
+    for name, key, headers in (
+        ('QBL_Coverage', 'qbl_export', ['Month', 'Phase', 'Measured QBL', 'All births', 'Coverage (%)', 'Facilities', 'Flagged records']),
+        ('QBL_Validation', 'qbl_validation_export', ['Record', 'Province', 'Facility', 'Month', 'Stored total', 'Calculated total', 'All births', 'Issue']),
+    ):
+        if key in progress:
+            sheet = workbook.create_sheet(name)
+            sheet.append(headers)
+            for row in progress[key]:
+                sheet.append(['N/A' if value is None else value for value in row])
+            sheet.freeze_panes = 'A2'
+            sheet.auto_filter.ref = sheet.dimensions
     notes = workbook.create_sheet('Progress_Methodology')
     notes.append(['Item', 'Details'])
     for key in ('calendar', 'baseline_label', 'indicator_label', 'baseline_facilities', 'baseline_records',
@@ -306,8 +326,10 @@ def append_progress_workbook(response, progress):
         notes.append([key.replace('_', ' ').title(), progress[key]])
     notes.append(['Reporting coverage', COVERAGE_NOTE])
     notes.append(['Percent indicators', 'Absolute change is in percentage points. Undefined denominators are N/A in this new comparison.'])
-    notes.append(['QBL total', 'Stored qbl_total, matching the existing PPH dashboard. This is not newly derived coverage; the unknown QBL category remains available separately.'])
-    for sheet in workbook.worksheets[-4:]:
+    notes.append(['QBL total', 'Calculated sum of six measured QBL categories, excluding qbl_unknown. Coverage = 100 × measured QBL / (vaginal + C-section births). Negative/missing measured counts or invalid birth denominators yield N/A. Coverage is N/A when any source record has measured QBL exceeding births.'])
+    for sheet in workbook.worksheets:
+        if sheet.title not in ('Monthly_Progress', 'All_Indicator_Progress', 'Reporting_Coverage', 'Progress_Methodology', 'QBL_Coverage', 'QBL_Validation'):
+            continue
         for row in sheet:
             for cell in row:
                 if isinstance(cell.value, str):

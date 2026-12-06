@@ -120,6 +120,7 @@
     <p>Data checks (invalid dates and unrecognized phases are omitted from charts): {{ monthly_progress.invalid_dates }} records with invalid timeline dates; {{ monthly_progress.unclassified }} records with unrecognized phase labels; {{ monthly_progress.excluded_earlier_post_records }} POST-I records in or before the selected baseline month are included in charts but excluded from matched comparisons.</p>
     {% endif %}
     <p>Bars and monthly data tables use the same values. Each indicator has its own scale, starting at zero. Reporting facilities may vary by month; use the matched comparison table for like-for-like changes.</p>
+    {% include "admin/aim_dashboards/qbl_coverage.html" %}
     {% for chart in monthly_progress.indicator_charts %}
     <article class="indicator-card" id="indicator-{{ chart.key }}">
       <h3>{{ chart.label }}</h3>

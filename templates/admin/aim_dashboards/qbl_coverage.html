@@ -1,0 +1,22 @@
+{% if qbl_coverage_chart %}
+<section class="panel" id="qbl-coverage">
+  <h2>Quantification of Blood Loss (QBL) — monthly coverage among all births</h2>
+  <p>Coverage = measured QBL ÷ (vaginal births + C-section births) × 100. The six measured categories are included; QBL unknown is excluded from the numerator. All births remain in the denominator. Orange identifies PRE-I; green identifies POST-I.</p>
+  <p>Bar scale: 0–100%. Missing/negative measured counts, undefined denominators, or records with measured QBL exceeding births show N/A. Reporting facilities may change by month; matched comparisons below use the same facilities.</p>
+  {% for point in qbl_coverage_chart.points %}
+  <div class="month-bar">
+    <div class="month-label"><strong>{{ point.month }}</strong><span class="phase-badge {{ point.stage }}">{{ point.phase }}</span></div>
+    <div class="bar-value"><div class="bar-track" aria-hidden="true"><span class="bar-fill {{ point.stage }}" style="width:{{ point.width }}%"></span></div><strong>{{ point.value|default_if_none:"N/A" }}{% if point.value != None %}%{% endif %}</strong></div>
+    <div class="bar-meta"><a href="#{{ point.coverage_id }}">{{ point.facilities }} facilities — view coverage</a></div>
+  </div>
+  {% empty %}<p>No recorded months match these filters.</p>{% endfor %}
+  <div class="scroller" tabindex="0" role="region" aria-label="Monthly QBL coverage data"><table>
+  <thead><tr><th>Month</th><th>Phase</th><th>Calculated measured QBL</th><th>All births: vaginal + C-section</th><th>QBL coverage (%)</th><th>Reporting facilities</th><th>Flagged records</th></tr></thead>
+  <tbody>{% for p in qbl_coverage_chart.points %}<tr><td>{{ p.month }}</td><td>{{ p.phase }}</td><td>{{ p.measured|default_if_none:"N/A" }}</td><td>{{ p.births|default_if_none:"N/A" }}</td><td>{{ p.value|default_if_none:"N/A" }}</td><td>{{ p.facilities }}</td><td>{{ p.flags }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <details><summary>QBL calculation checks — {{ qbl_validation|length }} flagged records</summary>
+  <div class="scroller"><table><thead><tr><th>Record</th><th>Province</th><th>Facility</th><th>Month</th><th>Stored QBL total</th><th>Calculated QBL total</th><th>All births</th><th>Issue</th></tr></thead>
+  <tbody>{% for r in qbl_validation %}<tr><td>{{ r.id }}</td><td>{{ r.province }}</td><td>{{ r.facility }}</td><td>{{ r.month }}</td><td>{{ r.stored|default_if_none:"N/A" }}</td><td>{{ r.calculated|default_if_none:"N/A" }}</td><td>{{ r.births|default_if_none:"N/A" }}</td><td>{{ r.issue }}</td></tr>{% empty %}<tr><td colspan="8">No QBL calculation issues found.</td></tr>{% endfor %}</tbody></table></div>
+  </details>
+</section>
+{% endif %}

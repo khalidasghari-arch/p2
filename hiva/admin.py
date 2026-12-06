@@ -11229,3 +11229,5 @@ install_aim_dashboard_updates(
     user_province,
     all_provinces_resolver=can_view_all_provinces,
 )
+from .aim_qbl_update import install_qbl_update
+install_qbl_update(AimPPHDashboardAdmin)
