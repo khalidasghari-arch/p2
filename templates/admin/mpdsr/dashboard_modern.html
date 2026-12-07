@@ -90,32 +90,20 @@
 <nav aria-label="Dashboard sections"><a class="action secondary" href="#review-types">Facility-type review rates</a><a class="action secondary" href="#mpdsr-charts">Charts</a><a class="action secondary" href="#mpdsr-tables">Detailed tables</a><a class="action secondary" href="#mpdsr-methodology">Methodology</a></nav>
 <section class="panel" id="review-types"><h2>Review rates by facility type and service package</h2><p>Compare maternal deaths, antepartum stillbirths, intrapartum stillbirths and neonatal deaths separately. N/A means the review rate cannot be calculated; it does not mean 0%.</p>
 {% for table in tables %}{% if table.key == 'facility_type_review' or table.key == 'package_review' %}
-<details open><summary>{{ table.title }}</summary><p>{{ table.note }}</p><div class="scroller" tabindex="0" role="region" aria-label="{{ table.title }}"><table><thead><tr>{% for h in table.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>{% for row in table.rows %}<tr>{% for value in row %}<td>{% if table.key == 'quality' and forloop.last %}{% if value %}<a class="action secondary" href="{{ value }}" target="_blank" rel="noopener" aria-label="View MPDSR record {{ row.0 }} (opens in a new tab)">View record</a> <button type="button" class="action secondary copy-record-link" data-url="{{ value }}" aria-label="Copy link to MPDSR record {{ row.0 }}">Copy link</button>{% else %}Link unavailable{% endif %}{% else %}{{ value }}{% endif %}</td>{% endfor %}</tr>{% empty %}<tr><td colspan="16">No reports match the selected filters.</td></tr>{% endfor %}</tbody></table></div></details>
+<details open><summary>{{ table.title }}</summary><p>{{ table.note }}</p><div class="scroller" tabindex="0" role="region" aria-label="{{ table.title }}"><table><thead><tr>{% for h in table.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>{% for row in table.rows %}<tr>{% for value in row %}<td>{% if table.key == 'quality' and forloop.last %}{% if value %}<a class="action secondary" href="{{ value }}" target="_blank" rel="noopener" aria-label="View MPDSR record {{ row.0 }} (opens in a new tab)">View record</a>{% else %}Link unavailable{% endif %}{% else %}{{ value }}{% endif %}</td>{% endfor %}</tr>{% empty %}<tr><td colspan="16">No reports match the selected filters.</td></tr>{% endfor %}</tbody></table></div></details>
 {% endif %}{% endfor %}</section>
 <section id="mpdsr-charts"><h2>Charts</h2><div class="charts">
 {% for chart in charts %}<article class="panel mpdsr-bars"><h3>{{ chart.title }}</h3><p>Scale: 0–{{ chart.scale|floatformat:"-2" }}{% if chart.percent %}%{% endif %}</p>
 {% for group in chart.groups %}<div class="bar-group"><strong>{{ group.label }}</strong>{% for b in group.bars %}<div class="series-row"><span>{{ b.label }}</span><div class="track" aria-hidden="true"><div class="fill" style="width:{{ b.width }}%;background:{{ b.color }}"></div></div><strong>{{ b.value|default_if_none:"N/A" }}{% if chart.percent and b.value != None %}%{% endif %}</strong></div>{% endfor %}</div>{% empty %}<p>No data matches the selected filters.</p>{% endfor %}</article>{% endfor %}
 </div></section>
-<section id="mpdsr-tables"><h2>Detailed tables</h2><p id="record-link-status" role="status" aria-live="polite"></p>{% for table in tables %}{% if table.key != 'facility_type_review' and table.key != 'package_review' %}
-<details class="panel"><summary>{{ table.title }}</summary>{% if table.note %}<p>{{ table.note }}</p>{% endif %}<div class="scroller" tabindex="0" role="region" aria-label="{{ table.title }}"><table><thead><tr>{% for h in table.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>{% for row in table.rows %}<tr>{% for value in row %}<td>{% if table.key == 'quality' and forloop.last %}{% if value %}<a class="action secondary" href="{{ value }}" target="_blank" rel="noopener" aria-label="View MPDSR record {{ row.0 }} (opens in a new tab)">View record</a> <button type="button" class="action secondary copy-record-link" data-url="{{ value }}" aria-label="Copy link to MPDSR record {{ row.0 }}">Copy link</button>{% else %}Link unavailable{% endif %}{% else %}{{ value }}{% endif %}</td>{% endfor %}</tr>{% empty %}<tr><td>No reports match the selected filters.</td></tr>{% endfor %}</tbody></table></div></details>
+<section id="mpdsr-tables"><h2>Detailed tables</h2>{% for table in tables %}{% if table.key != 'facility_type_review' and table.key != 'package_review' %}
+<details class="panel"><summary>{{ table.title }}</summary>{% if table.note %}<p>{{ table.note }}</p>{% endif %}<div class="scroller" tabindex="0" role="region" aria-label="{{ table.title }}"><table><thead><tr>{% for h in table.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>{% for row in table.rows %}<tr>{% for value in row %}<td>{% if table.key == 'quality' and forloop.last %}{% if value %}<a class="action secondary" href="{{ value }}" target="_blank" rel="noopener" aria-label="View MPDSR record {{ row.0 }} (opens in a new tab)">View record</a>{% else %}Link unavailable{% endif %}{% else %}{{ value }}{% endif %}</td>{% endfor %}</tr>{% empty %}<tr><td>No reports match the selected filters.</td></tr>{% endfor %}</tbody></table></div></details>
 {% endif %}{% endfor %}</section>
 <section class="panel" id="mpdsr-methodology"><h2>Methodology</h2><p>{{ methodology_note }}</p></section>
 </div>
 <script>
 (() => {
 'use strict';
-document.addEventListener('click',async event=>{
- const button=event.target.closest('.copy-record-link');if(!button)return;
- const status=document.getElementById('record-link-status');
- try{
-  if(!navigator.clipboard)throw new Error('Clipboard unavailable');
-  await navigator.clipboard.writeText(button.dataset.url);
-  status.textContent='Record link copied. The recipient must sign in and have access to this record.';
- }catch(error){
-  window.prompt('Copy this record link for provincial follow-up:',button.dataset.url);
-  status.textContent='Use the displayed address to share the record with an authorized colleague.';
- }
-});
 const form=document.getElementById('mpdsr-filters'), status=document.getElementById('filter-status'), apply=document.getElementById('apply-filters');
 const panels=Array.from(form.querySelectorAll('details.filter'));
 let controller=null, version=0;

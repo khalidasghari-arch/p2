@@ -137,7 +137,7 @@ def add_quality_record_links(dashboard_admin, request, data):
                 pass
         row.append(url)
     table['note'] += (' View record opens the original data-entry record in a new tab. '
-                      'Copy link provides its address for provincial follow-up. Recipients must sign in '
+                      'Recipients must sign in '
                       'and have access to the record; editing requires their existing change permission.')
 
 
