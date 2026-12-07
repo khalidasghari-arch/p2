@@ -11231,3 +11231,6 @@ install_aim_dashboard_updates(
 )
 from .aim_qbl_update import install_qbl_update
 install_qbl_update(AimPPHDashboardAdmin)
+
+from .mpdsr_dashboard_update import install_mpdsr_dashboard_update
+install_mpdsr_dashboard_update(MPDSRDashboardAdmin)
