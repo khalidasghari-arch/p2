@@ -5,6 +5,8 @@ from collections import defaultdict
 from functools import wraps
 from django.core.exceptions import SuspiciousOperation
 from django.db.models import Q
+from django.contrib.admin.utils import quote
+from django.urls import reverse, NoReverseMatch
 
 TYPE_PATH = 'facilityname__facilitytypefk'
 
@@ -108,6 +110,37 @@ def filters_and_options(self, request, queryset):
     return queryset, filters, dropdowns
 
 
+def add_quality_record_links(dashboard_admin, request, data):
+    """Append source-record URLs without changing calculations or access rules."""
+    table = next((t for t in data['tables'] if t['key'] == 'quality'), None)
+    if table is None:
+        return
+    concrete = dashboard_admin.model._meta.concrete_model
+    source_admin = dashboard_admin.admin_site._registry.get(concrete)
+    objects = {}
+    if source_admin is not None and table['rows']:
+        objects = source_admin.get_queryset(request).filter(
+            pk__in=[row[0] for row in table['rows']]
+        ).in_bulk()
+    table['headers'].append('Source record')
+    for row in table['rows']:
+        url = ''
+        obj = objects.get(row[0])
+        if obj is not None and source_admin.has_view_or_change_permission(request, obj):
+            try:
+                path = reverse(
+                    f'{dashboard_admin.admin_site.name}:{concrete._meta.app_label}_{concrete._meta.model_name}_change',
+                    args=[quote(obj.pk)],
+                )
+                url = request.build_absolute_uri(path)
+            except NoReverseMatch:
+                pass
+        row.append(url)
+    table['note'] += (' View record opens the original data-entry record in a new tab. '
+                      'Copy link provides its address for provincial follow-up. Recipients must sign in '
+                      'and have access to the record; editing requires their existing change permission.')
+
+
 def install_mpdsr_dashboard_update(admin_class):
     if admin_class.__dict__.get('_mpdsr_style_installed', False):
         return
@@ -155,6 +188,7 @@ def install_mpdsr_dashboard_update(admin_class):
                     bars.append({'label': series['label'], 'value': value, 'color': colors[j % len(colors)],
                                  'width': format(max(0, float(value or 0)) / chart['scale'] * 100, '.4f')})
                 chart['groups'].append({'label': label, 'bars': bars})
+        add_quality_record_links(self, request, data)
         data['methodology_note'] += ' ' + note
         return data
     admin_class._build_dashboard_data = build
