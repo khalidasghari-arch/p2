@@ -1,0 +1,137 @@
+{% extends "admin/base_site.html" %}
+{% block content_title %}{% endblock %}
+{% block bodyclass %}{{ block.super }} aim-modern-dashboard-page{% endblock %}
+{% block extrahead %}{{ block.super }}
+<style>
+.aim-modern-dashboard-page #content-start,
+.aim-modern-dashboard-page #content { min-width:0; }
+.aim-modern-dashboard-page #content { width:auto; max-width:none; padding:0; }
+.aim-modern-dashboard-page #content > h1:first-child { display:none; }
+.aim-modern-dashboard-page .aim-modern { box-sizing:border-box; width:100%; min-width:0; }
+
+.aim-modern{--green:#07654c;--dark:#123d32;--pale:#eaf5ef;--line:#cee3d8;color:var(--dark);background:#f6faf8;padding:clamp(.375rem,1vw,.875rem);border-radius:0}
+.aim-modern h2,.aim-modern h3{color:var(--dark);margin-top:0}
+.aim-modern .panel,.aim-modern .metric{background:white;border:1px solid var(--line);border-radius:.75rem;padding:clamp(.55rem,.9vw,.875rem);margin-bottom:.65rem;min-width:0}
+.aim-modern .filters,.aim-modern .metrics,.aim-modern .charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:.55rem}
+.aim-modern .charts{grid-template-columns:repeat(auto-fit,minmax(min(100%,26rem),1fr))}
+.aim-modern .metric{border-top:3px solid var(--green);margin:0}.aim-modern .metric strong{display:block;font-size:1.65rem;color:var(--green)}
+.aim-modern details.filter{position:relative;background:var(--pale);border:1px solid var(--line);border-radius:.45rem;padding:.65rem}
+.aim-modern summary{cursor:pointer;font-weight:600}.aim-modern .options{max-height:14rem;overflow:auto;padding:.5rem 0}
+.aim-modern .options label{display:flex;align-items:center;gap:.5rem;padding:.25rem;overflow-wrap:anywhere}
+.aim-modern input[type=checkbox]{accent-color:var(--green);flex-shrink:0}
+.aim-modern .actions,.aim-modern nav{display:flex;flex-wrap:wrap;gap:.65rem;margin:.65rem 0}
+.aim-modern .action{background:var(--green);color:white;border:1px solid var(--green);border-radius:.45rem;padding:.5rem .85rem;font:inherit;cursor:pointer}
+.aim-modern .secondary{background:white;color:var(--green)}
+.aim-modern .scroller{overflow:auto;max-height:32rem}.aim-modern table{width:100%;background:white}.aim-modern th{position:sticky;top:0;background:var(--dark);color:white}.aim-modern td,.aim-modern th{padding:.5rem;min-width:7rem}
+.aim-modern .chart-box{height:clamp(16rem,30vw,23rem);position:relative;min-width:0}.aim-modern :focus-visible{outline:2px solid #a65600;outline-offset:3px}
+@media (max-width: 600px) {
+  .aim-modern .filters,.aim-modern .metrics { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .aim-modern .filter,.aim-modern .metric { overflow-wrap:anywhere; }
+}
+.aim-modern .filter-tools {display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.5rem}
+.aim-modern .filter-search,.aim-modern .table-search {box-sizing:border-box;max-width:100%;min-width:0;border:1px solid var(--line);padding:.4rem;border-radius:.3rem;background:white;color:var(--dark)}
+.aim-modern .filter-search {width:100%}
+.aim-modern .filter-clear {background:white;border:1px solid var(--green);border-radius:.3rem;color:var(--green);padding:.3rem;cursor:pointer}
+.aim-modern .options label[hidden] {display:none}
+.aim-modern .filter[data-loading="true"] {opacity:.6}
+.aim-modern .table-search {margin:.6rem 0}
+.aim-modern a {text-decoration:none}
+@media (min-width:1200px) {.aim-modern .filters {grid-template-columns:repeat(6,minmax(0,1fr))}}
+@media (max-width:400px) {.aim-modern .filters {grid-template-columns:1fr}}
+.aim-modern .progress-controls{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}
+.aim-modern .progress-controls label{display:flex;flex-direction:column;gap:.35rem;min-width:0;font-weight:600}
+/* Override Django admin's fixed select height so selected text is not clipped. */
+.aim-modern .progress-controls select{display:block;max-width:100%;width:100%;box-sizing:border-box;min-width:0;height:auto;min-height:44px;font:inherit;font-weight:400;line-height:normal;color:var(--dark);background-color:white;border:1px solid var(--line);padding:10px 12px;border-radius:.4rem;vertical-align:middle}
+.aim-modern .progress-controls select:focus{border-color:var(--green)}
+.aim-modern .progress-chart{height:360px}
+.aim-modern .progress-notice{padding:.6rem;border-left:3px solid #9c531d;background:#fff6e8;color:#56310d}
+@media(max-width:700px){.aim-modern .progress-controls{grid-template-columns:1fr}.aim-modern .progress-chart{height:280px}}
+.aim-modern .indicator-card{margin-top:1rem;border:1px solid var(--line);border-radius:.65rem;padding:1rem;background:white}
+.aim-modern .month-bar{display:grid;grid-template-columns:minmax(12rem,1fr) minmax(9rem,3fr) minmax(9rem,1fr);align-items:center;gap:1rem;border-bottom:1px solid var(--line);padding:.65rem 0}
+.aim-modern .month-label{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.aim-modern .phase-badge{display:inline-block;border-radius:1rem;padding:.2rem .6rem;font-size:.8rem;font-weight:700;background:#fff0df;color:#78420e}
+.aim-modern .phase-badge.post{background:#e4f4ed;color:#07654c}
+.aim-modern .bar-value{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.6rem;align-items:center}
+.aim-modern .bar-track{height:10px;background:#edf4f1;border-radius:6px;overflow:hidden}
+.aim-modern .bar-fill{display:block;height:100%;background:#9c531d;border-radius:6px}
+.aim-modern .bar-fill.post{background:#07654c}
+.aim-modern .bar-meta{font-size:.85rem}
+@media(max-width:700px){.aim-modern .month-bar{grid-template-columns:1fr;gap:.4rem}}
+</style>
+<style>
+.aim-modern .options label[hidden]{display:none}
+.mpdsr-bars .series-row{display:grid;grid-template-columns:minmax(9rem,1fr) minmax(7rem,2fr) 5rem;gap:.5rem;align-items:center;margin:.4rem 0}
+.mpdsr-bars .track{height:.65rem;background:#edf3f0;border-radius:1rem;overflow:hidden}
+.mpdsr-bars .fill{height:100%;border-radius:1rem}.mpdsr-bars .bar-group{padding:.65rem 0;border-bottom:1px solid #cee3d8}
+.aim-modern .charts{align-items:start}.aim-modern .filter[open]{min-width:0}.aim-modern .filter-search{width:100%}
+.aim-modern .panel summary{padding:.4rem 0}.aim-modern button:disabled{opacity:.6;cursor:wait}
+@media(max-width:600px){.aim-modern .filters{grid-template-columns:1fr}.mpdsr-bars .series-row{grid-template-columns:minmax(6rem,1fr) minmax(5rem,1fr) 4rem}}
+</style>{% endblock %}
+{% block content %}
+<div class="aim-modern">
+<section class="panel">
+<h2>Filter reports</h2>
+<p>Select multiple options in each dropdown. Empty means all available values. Choices refresh after each selection; click Apply filters to update results.</p>
+<form id="mpdsr-filters" method="get">
+<div class="filters">
+{% for d in dropdowns %}
+<details class="filter" data-name="{{ d.name }}" data-label="{{ d.label }}">
+<summary>{{ d.label }} (<span class="selected-count">{{ d.value|length }}</span> selected)</summary>
+<div class="filter-tools"><input class="filter-search" type="search" placeholder="Search options" aria-label="Search {{ d.label }}"><button class="clear-filter action secondary" type="button">Clear selection</button></div>
+<div class="options">{% for c in d.choices %}<label><input type="checkbox" name="{{ d.name }}" value="{{ c.value }}" {% if c.value in d.value %}checked{% endif %}>{{ c.label }}</label>{% empty %}<p>No options available.</p>{% endfor %}</div>
+</details>
+{% endfor %}
+</div>
+<p id="filter-status" role="status" aria-live="polite"></p>
+<div class="actions"><button class="action" id="apply-filters" type="submit">Apply filters</button><a class="action secondary" href="{{ request.path }}">Clear filters</a><a class="action secondary" href="?{{ export_query }}">Export displayed results to Excel</a></div>
+</form>
+</section>
+<section class="panel"><h2>Reporting overview</h2><div class="metrics">{% for card in cards %}<div class="metric">{{ card.label }}<strong>{{ card.value }}</strong></div>{% endfor %}</div></section>
+<nav aria-label="Dashboard sections"><a class="action secondary" href="#review-types">Facility-type review rates</a><a class="action secondary" href="#mpdsr-charts">Charts</a><a class="action secondary" href="#mpdsr-tables">Detailed tables</a><a class="action secondary" href="#mpdsr-methodology">Methodology</a></nav>
+<section class="panel" id="review-types"><h2>Review rates by facility type and service package</h2><p>Compare maternal deaths, antepartum stillbirths, intrapartum stillbirths and neonatal deaths separately. N/A means the review rate cannot be calculated; it does not mean 0%.</p>
+{% for table in tables %}{% if table.key == 'facility_type_review' or table.key == 'package_review' %}
+<details open><summary>{{ table.title }}</summary><p>{{ table.note }}</p><div class="scroller" tabindex="0" role="region" aria-label="{{ table.title }}"><table><thead><tr>{% for h in table.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>{% for row in table.rows %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% empty %}<tr><td colspan="16">No reports match the selected filters.</td></tr>{% endfor %}</tbody></table></div></details>
+{% endif %}{% endfor %}</section>
+<section id="mpdsr-charts"><h2>Charts</h2><div class="charts">
+{% for chart in charts %}<article class="panel mpdsr-bars"><h3>{{ chart.title }}</h3><p>Scale: 0–{{ chart.scale|floatformat:"-2" }}{% if chart.percent %}%{% endif %}</p>
+{% for group in chart.groups %}<div class="bar-group"><strong>{{ group.label }}</strong>{% for b in group.bars %}<div class="series-row"><span>{{ b.label }}</span><div class="track" aria-hidden="true"><div class="fill" style="width:{{ b.width }}%;background:{{ b.color }}"></div></div><strong>{{ b.value|default_if_none:"N/A" }}{% if chart.percent and b.value != None %}%{% endif %}</strong></div>{% endfor %}</div>{% empty %}<p>No data matches the selected filters.</p>{% endfor %}</article>{% endfor %}
+</div></section>
+<section id="mpdsr-tables"><h2>Detailed tables</h2>{% for table in tables %}{% if table.key != 'facility_type_review' and table.key != 'package_review' %}
+<details class="panel"><summary>{{ table.title }}</summary>{% if table.note %}<p>{{ table.note }}</p>{% endif %}<div class="scroller" tabindex="0" role="region" aria-label="{{ table.title }}"><table><thead><tr>{% for h in table.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead><tbody>{% for row in table.rows %}<tr>{% for value in row %}<td>{{ value }}</td>{% endfor %}</tr>{% empty %}<tr><td>No reports match the selected filters.</td></tr>{% endfor %}</tbody></table></div></details>
+{% endif %}{% endfor %}</section>
+<section class="panel" id="mpdsr-methodology"><h2>Methodology</h2><p>{{ methodology_note }}</p></section>
+</div>
+<script>
+(() => {
+'use strict';
+const form=document.getElementById('mpdsr-filters'), status=document.getElementById('filter-status'), apply=document.getElementById('apply-filters');
+const panels=Array.from(form.querySelectorAll('details.filter'));
+let controller=null, version=0;
+function count(panel){panel.querySelector('.selected-count').textContent=panel.querySelectorAll('input[type=checkbox]:checked').length;}
+function render(panel, choices){
+ const options=panel.querySelector('.options');options.replaceChildren();panel.querySelector('.filter-search').value='';
+ for(const c of choices){const label=document.createElement('label'),box=document.createElement('input');box.type='checkbox';box.name=panel.dataset.name;box.value=c.value;label.append(box,document.createTextNode(c.label));options.append(label);}
+ if(!choices.length){const p=document.createElement('p');p.textContent='No options available.';options.append(p);}count(panel);
+}
+async function cascade(panel){
+ const index=panels.indexOf(panel), current=++version;
+ if(controller)controller.abort();controller=new AbortController();
+ panels.slice(index+1).forEach(p=>{p.querySelectorAll('input[type=checkbox]').forEach(b=>b.checked=false);count(p);p.inert=true;});
+ count(panel);apply.disabled=true;status.textContent='Refreshing available options…';
+ const params=new URLSearchParams(new FormData(form));params.set('filter_options','1');
+ try{
+  const response=await fetch(location.pathname+'?'+params.toString(),{signal:controller.signal,credentials:'same-origin'});
+  if(!response.ok)throw new Error('Unable to load choices');const data=await response.json();
+  if(current!==version)return;
+  panels.slice(index+1).forEach(p=>render(p,data[p.dataset.name+'_options']||[]));
+  status.textContent='Choices updated. Click Apply filters to update results.';
+ }catch(error){if(error.name!=='AbortError'&&current===version)status.textContent='Choices could not refresh. Apply filters to reload the dashboard with your selections.';}
+ finally{if(current===version){panels.forEach(p=>p.inert=false);apply.disabled=false;}}
+}
+form.addEventListener('change',event=>{if(event.target.matches('input[type=checkbox]'))cascade(event.target.closest('details.filter'));});
+form.addEventListener('click',event=>{const button=event.target.closest('.clear-filter');if(!button)return;const panel=button.closest('details.filter');panel.querySelectorAll('input[type=checkbox]').forEach(b=>b.checked=false);cascade(panel);});
+form.addEventListener('input',event=>{if(!event.target.matches('.filter-search'))return;const query=event.target.value.toLocaleLowerCase();event.target.closest('details.filter').querySelectorAll('.options label').forEach(label=>label.hidden=!label.textContent.toLocaleLowerCase().includes(query));});
+form.addEventListener('submit',event=>{if(apply.disabled)event.preventDefault();});
+})();
+</script>
+{% endblock %}
