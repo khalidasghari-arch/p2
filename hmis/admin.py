@@ -50,8 +50,166 @@ HMIS_EXPORT_BUILD = "2026.08.09-xlsx-filtered-r1"
 # ===========================================================================
 
 
+from collections import defaultdict
+from django.contrib.admin.helpers import ACTION_CHECKBOX_NAME
+from django.core import signing
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.template import engines
+
+_HMIS_IMPORTED_DELETION_SALT = 'hmis.imported-data-delete.v1'
+
+_HMIS_IMPORTED_DELETION_TEMPLATE = r"""
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls %}
+{% block content %}
+<style>
+.hmis-delete {max-width:1050px;padding:20px;border-top:4px solid #e58b36;background:var(--body-bg,#fff)}
+.hmis-delete h2 {color:#176044}.hmis-delete table {width:100%;margin:16px 0}.hmis-delete th {background:#073f36;color:#fff}
+.hmis-delete .notice {padding:12px;border-left:4px solid #e58b36;background:var(--darkened-bg,#f5f5f5);margin:16px 0}
+.hmis-delete .error {color:var(--error-fg,#ba2121);font-weight:bold}.hmis-delete .controls {display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:18px}
+.hmis-delete button {background:#ba2121;color:white;border:0;border-radius:4px;padding:12px 18px;cursor:pointer}
+.hmis-delete .table-wrap {overflow-x:auto}
+</style>
+<div class="hmis-delete">
+<h2>Choose the months to delete</h2>
+<p>This removes the selected months’ imported indicator records and monthly summaries linked to these uploads:</p>
+<ul>{% for upload in uploads %}<li>Upload #{{ upload.pk }}{% if upload.title %} — {{ upload.title }}{% endif %} ({{ upload.get_status_display }})</li>{% endfor %}</ul>
+<div class="notice">Deletion is permanent. The upload entry and original file are retained, but they are not a backup of the database records. After deletion, upload the corrected CSV and import it. A missing file on Render must be uploaded again.</div>
+{% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
+{% if period_rows %}
+<form method="post" action="{{ changelist_url }}">{% csrf_token %}
+<input type="hidden" name="action" value="delete_imported_hmis_data">
+<input type="hidden" name="select_across" value="{{ select_across }}">
+<input type="hidden" name="snapshot_token" value="{{ snapshot_token }}">
+{% for upload in uploads %}<input type="hidden" name="{{ action_checkbox_name }}" value="{{ upload.pk }}">{% endfor %}
+<div class="table-wrap"><table>
+<thead><tr><th>Select</th><th>Month (year-month)</th><th>Indicator records</th><th>Monthly summaries</th></tr></thead>
+<tbody>{% for row in period_rows %}<tr><td><input id="period-{{ forloop.counter }}" type="checkbox" name="delete_period" value="{{ row.period }}"></td><td><label for="period-{{ forloop.counter }}">{{ row.label }}</label></td><td>{{ row.facts }}</td><td>{{ row.summaries }}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><th colspan="2">All listed months</th><td>{{ total_facts }}</td><td>{{ total_summaries }}</td></tr></tfoot>
+</table></div>
+<p>Monthly summaries are facility-month records. Indicator records are individual measures within those reports. Only checked months in the selected uploads will be deleted. Records now linked to a different upload are outside this action.</p>
+<label><input type="checkbox" required name="acknowledge" value="yes"> I understand that the selected imported records will be permanently deleted.</label>
+<div class="controls"><button type="submit" name="confirm_imported_deletion" value="yes">Delete selected months’ imported data</button><a href="{{ changelist_url }}">Cancel</a></div>
+</form>
+{% else %}<p>These uploads have no linked imported records. Nothing needs to be deleted.</p><a href="{{ changelist_url }}">Back to HMIS uploads</a>{% endif %}
+</div>
+{% endblock %}
+"""
+
+
+class _HMISImportedDataDeletionMixin:
+    """Add delete_imported_hmis_data to the existing upload admin's actions."""
+
+    def has_delete_imported_hmis_data_permission(self, request):
+        # Read-only managers must never acquire this action through view permission.
+        return bool(request.user.is_active and request.user.is_superuser)
+
+    @staticmethod
+    def _imported_data_snapshot(upload_ids):
+        snapshot = {}
+        for label, model in (('facts', HMISFact), ('summaries', HMISMonthlySummary)):
+            groups = model.objects.filter(source_upload_id__in=upload_ids).order_by().values(
+                'source_upload_id', 'periodcode').annotate(records=Count('pk'))
+            for group in groups:
+                key = str(group['source_upload_id'])
+                period = group['periodcode']
+                snapshot.setdefault(key, {}).setdefault(period, {'facts': 0, 'summaries': 0})[label] = group['records']
+        return snapshot
+
+    def _deletion_confirmation(self, request, uploads, snapshot, error=''):
+        periods = defaultdict(lambda: {'facts': 0, 'summaries': 0})
+        for data in snapshot.values():
+            for period, counts in data.items():
+                for key in ('facts', 'summaries'):
+                    periods[period][key] += counts[key]
+        rows = []
+        for period, counts in sorted(periods.items()):
+            label = period[:4] + '-' + period[4:] if len(period) == 6 and period.isdigit() else (period or '(blank period)')
+            rows.append(dict(period=period, label=label, **counts))
+        ids = sorted(upload.pk for upload in uploads)
+        token = signing.dumps({'ids': ids, 'snapshot': snapshot}, salt=_HMIS_IMPORTED_DELETION_SALT, compress=True)
+        context = dict(self.admin_site.each_context(request),
+            title='Delete imported HMIS data', opts=self.model._meta,
+            media=self.media, uploads=uploads, period_rows=rows, error=error,
+            snapshot_token=token, action_checkbox_name=ACTION_CHECKBOX_NAME,
+            select_across=request.POST.get('select_across', '0'),
+            total_facts=sum(row['facts'] for row in rows),
+            total_summaries=sum(row['summaries'] for row in rows),
+            changelist_url=request.get_full_path())
+        return TemplateResponse(request, engines['django'].from_string(_HMIS_IMPORTED_DELETION_TEMPLATE), context)
+
+    @admin.action(permissions=['delete_imported_hmis_data'], description='Delete imported HMIS data…')
+    def delete_imported_hmis_data(self, request, queryset):
+        if not self.has_delete_imported_hmis_data_permission(request):
+            raise PermissionDenied
+        uploads = list(queryset.order_by('pk'))
+        ids = sorted(upload.pk for upload in uploads)
+        if not ids:
+            self.message_user(request, 'Select at least one HMIS upload.', level=messages.WARNING)
+            return None
+        if request.POST.get('confirm_imported_deletion') != 'yes':
+            return self._deletion_confirmation(request, uploads, self._imported_data_snapshot(ids))
+        try:
+            reviewed = signing.loads(request.POST.get('snapshot_token', ''), salt=_HMIS_IMPORTED_DELETION_SALT, max_age=1800)
+        except signing.BadSignature:
+            return self._deletion_confirmation(request, uploads, self._imported_data_snapshot(ids),
+                'The confirmation expired or is invalid. Review the counts and select the months again.')
+        if reviewed.get('ids') != ids:
+            raise PermissionDenied('The selected uploads changed. Start the action again.')
+        if request.POST.get('acknowledge') != 'yes':
+            return self._deletion_confirmation(request, uploads, self._imported_data_snapshot(ids),
+                'Confirm that you understand the deletion is permanent. No data was deleted.')
+        periods = sorted(set(request.POST.getlist('delete_period')))
+        known_periods = {period for data in reviewed['snapshot'].values() for period in data}
+        if not periods or not set(periods).issubset(known_periods):
+            return self._deletion_confirmation(request, uploads, self._imported_data_snapshot(ids),
+                'Select at least one of the listed months. No data was deleted.')
+        total_facts = total_summaries = 0
+        with transaction.atomic():
+            # Serialize deletion actions for the same uploads. Lock order is deterministic.
+            uploads = list(queryset.select_for_update().order_by('pk'))
+            if sorted(upload.pk for upload in uploads) != ids:
+                raise PermissionDenied('The selected uploads changed. Start the action again.')
+            current = self._imported_data_snapshot(ids)
+            if current != reviewed['snapshot']:
+                return self._deletion_confirmation(request, uploads, current,
+                    'The imported record counts changed since review. Nothing was deleted. Review the new counts and select the months again.')
+            for upload in uploads:
+                counts = current.get(str(upload.pk), {})
+                fact_count = sum(counts.get(period, {}).get('facts', 0) for period in periods)
+                summary_count = sum(counts.get(period, {}).get('summaries', 0) for period in periods)
+                if not (fact_count or summary_count):
+                    continue
+                HMISFact.objects.filter(source_upload=upload, periodcode__in=periods).delete()
+                HMISMonthlySummary.objects.filter(source_upload=upload, periodcode__in=periods).delete()
+                remaining_facts = HMISFact.objects.filter(source_upload=upload).count()
+                remaining_summaries = HMISMonthlySummary.objects.filter(source_upload=upload).count()
+                entry = dict(at=timezone.now().isoformat(), user_id=request.user.pk,
+                    username=request.user.get_username(), periods=[p for p in periods if p in counts],
+                    deleted_facts=fact_count, deleted_summaries=summary_count)
+                report = dict(upload.report) if isinstance(upload.report, dict) else {'previous_report': upload.report}
+                history = report.get('data_deletions', [])
+                report['data_deletions'] = (history if isinstance(history, list) else []) + [entry]
+                report['current_imported_data'] = dict(facts=remaining_facts, summaries=remaining_summaries)
+                report['data_deletion_note'] = 'Upload file and original import statistics retained. See data_deletions for months removed.'
+                upload.report = report
+                # PENDING means no imported data remains; an import never starts automatically.
+                if not remaining_facts and not remaining_summaries:
+                    upload.status = 'PENDING'
+                upload.save(update_fields=['report', 'status'])
+                self.log_change(request, upload, 'Deleted imported HMIS data: ' + str(entry))
+                total_facts += fact_count
+                total_summaries += summary_count
+        self.message_user(request,
+            f'Deleted {total_facts:,} indicator records and {total_summaries:,} monthly summaries. '
+            'Upload entries and files were retained. Upload the corrected CSV and run Import selected HMIS uploads.',
+            level=messages.SUCCESS)
+        return None
+
+
 @admin.register(HMISRawUpload)
-class HMISRawUploadAdmin(admin.ModelAdmin):
+class HMISRawUploadAdmin(_HMISImportedDataDeletionMixin, admin.ModelAdmin):
     list_display = (
         "id",
         "status",
@@ -63,7 +221,7 @@ class HMISRawUploadAdmin(admin.ModelAdmin):
         "period_max",
     )
     list_filter = ("status", "uploaded_at")
-    actions = ("import_selected",)
+    actions = ("import_selected", "delete_imported_hmis_data")
 
     @admin.action(description="Import selected HMIS uploads")
     def import_selected(self, request, queryset):

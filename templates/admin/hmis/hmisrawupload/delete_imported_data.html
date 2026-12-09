@@ -1,0 +1,35 @@
+{% extends "admin/base_site.html" %}
+{% load i18n admin_urls %}
+{% block content %}
+<style>
+.hmis-delete {max-width:1050px;padding:20px;border-top:4px solid #e58b36;background:var(--body-bg,#fff)}
+.hmis-delete h2 {color:#176044}.hmis-delete table {width:100%;margin:16px 0}.hmis-delete th {background:#073f36;color:#fff}
+.hmis-delete .notice {padding:12px;border-left:4px solid #e58b36;background:var(--darkened-bg,#f5f5f5);margin:16px 0}
+.hmis-delete .error {color:var(--error-fg,#ba2121);font-weight:bold}.hmis-delete .controls {display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:18px}
+.hmis-delete button {background:#ba2121;color:white;border:0;border-radius:4px;padding:12px 18px;cursor:pointer}
+.hmis-delete .table-wrap {overflow-x:auto}
+</style>
+<div class="hmis-delete">
+<h2>Choose the months to delete</h2>
+<p>This removes the selected months’ imported indicator records and monthly summaries linked to these uploads:</p>
+<ul>{% for upload in uploads %}<li>Upload #{{ upload.pk }}{% if upload.title %} — {{ upload.title }}{% endif %} ({{ upload.get_status_display }})</li>{% endfor %}</ul>
+<div class="notice">Deletion is permanent. The upload entry and original file are retained, but they are not a backup of the database records. After deletion, upload the corrected CSV and import it. A missing file on Render must be uploaded again.</div>
+{% if error %}<p role="alert" class="error">{{ error }}</p>{% endif %}
+{% if period_rows %}
+<form method="post" action="{{ changelist_url }}">{% csrf_token %}
+<input type="hidden" name="action" value="delete_imported_hmis_data">
+<input type="hidden" name="select_across" value="{{ select_across }}">
+<input type="hidden" name="snapshot_token" value="{{ snapshot_token }}">
+{% for upload in uploads %}<input type="hidden" name="{{ action_checkbox_name }}" value="{{ upload.pk }}">{% endfor %}
+<div class="table-wrap"><table>
+<thead><tr><th>Select</th><th>Month (year-month)</th><th>Indicator records</th><th>Monthly summaries</th></tr></thead>
+<tbody>{% for row in period_rows %}<tr><td><input id="period-{{ forloop.counter }}" type="checkbox" name="delete_period" value="{{ row.period }}"></td><td><label for="period-{{ forloop.counter }}">{{ row.label }}</label></td><td>{{ row.facts }}</td><td>{{ row.summaries }}</td></tr>{% endfor %}</tbody>
+<tfoot><tr><th colspan="2">All listed months</th><td>{{ total_facts }}</td><td>{{ total_summaries }}</td></tr></tfoot>
+</table></div>
+<p>Monthly summaries are facility-month records. Indicator records are individual measures within those reports. Only checked months in the selected uploads will be deleted. Records now linked to a different upload are outside this action.</p>
+<label><input type="checkbox" required name="acknowledge" value="yes"> I understand that the selected imported records will be permanently deleted.</label>
+<div class="controls"><button type="submit" name="confirm_imported_deletion" value="yes">Delete selected months’ imported data</button><a href="{{ changelist_url }}">Cancel</a></div>
+</form>
+{% else %}<p>These uploads have no linked imported records. Nothing needs to be deleted.</p><a href="{{ changelist_url }}">Back to HMIS uploads</a>{% endif %}
+</div>
+{% endblock %}
